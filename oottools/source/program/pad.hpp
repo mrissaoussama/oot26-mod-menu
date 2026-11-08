@@ -55,6 +55,9 @@ namespace oot::pad {
     void RecordPause(bool paused);
     u32 RecordFrames();
 
+    /* Small forward stick for n frames so the physics picks up a teleport. Works with the menu open. */
+    void Nudge(u32 frames);
+
     /* Loads a script file from the SD card and plays it. */
     s32 PlayFile(const char* path);
 

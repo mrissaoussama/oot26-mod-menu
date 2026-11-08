@@ -27,15 +27,17 @@ namespace oot::server {
 
     namespace {
 
-        constexpr u16 Port = 7331;
-        constexpr s32 AF_INET_ = 2, SOCK_STREAM_ = 1, SOL_SOCKET_ = 0xffff, SO_REUSEADDR_ = 4;
+        constexpr u16 FirstPort = 7331, LastPort = 7340;
+        u16 s_Port;
+        constexpr s32 AF_INET_ = 2, SOCK_STREAM_ = 1, SOL_SOCKET_ = 0xffff;
         constexpr s16 POLLIN_ = 1, POLLERR_ = 8, POLLHUP_ = 0x10, POLLNVAL_ = 0x20;
         constexpr u64 RxSize = 4 << 20;
         constexpr u64 TxSize = 0x10100;
         constexpr u32 MaxRead = 0x10000;
 
         enum Cmd : u8 { Ping = 1, Read = 2, Write = 3, Status = 4, TasLoad = 5, TasPlay = 6, TasStop = 7, Pad = 8,
-                       Batch = 9, Scan = 10, RecStart = 11, RecStop = 12, PlayFile = 13, Menu = 14, OverlayInfo = 15, Link = 16 };
+                       Batch = 9, Scan = 10, RecStart = 11, RecStop = 12, PlayFile = 13, Menu = 14, OverlayInfo = 15, Link = 16,
+                       Teleport = 17, Physics = 18, Health = 19 };
         enum Result : u8 { Ok = 0, BadCommand = 1, BadArgs = 2, BadAddress = 3 };
 
         s32 s_Listen = -1;
@@ -69,17 +71,22 @@ namespace oot::server {
         bool StartListening() {
             s32 fd = nnsocketSocket(AF_INET_, SOCK_STREAM_, 0);
             if (fd < 0) return Fail("socket", -1);
-            s32 one = 1;
-            nnsocketSetSockOpt(fd, SOL_SOCKET_, SO_REUSEADDR_, &one, sizeof(one));
-            oot_sockaddr_in a{};
-            a.len = sizeof(a);
-            a.family = AF_INET_;
-            a.port = Htons(Port);
-            a.addr = 0;
-            if (nnsocketBind(fd, &a, sizeof(a)) < 0) return Fail("bind", fd);
+            /* No SO_REUSEADDR: after a game restart inside the emulator the old listening socket can
+               survive on the host and swallow connections, so take the next free port instead. */
+            u16 port = FirstPort;
+            for (; port <= LastPort; port++) {
+                oot_sockaddr_in a{};
+                a.len = sizeof(a);
+                a.family = AF_INET_;
+                a.port = Htons(port);
+                a.addr = 0;
+                if (nnsocketBind(fd, &a, sizeof(a)) == 0) break;
+            }
+            if (port > LastPort) return Fail("bind", fd);
+            s_Port = port;
             if (nnsocketListen(fd, 1) < 0) return Fail("listen", fd);
             s_Listen = fd;
-            Line l; l << "[oottools] server listening on port "; l.Dec(Port);
+            Line l; l << "[oottools] server listening on port "; l.Dec(s_Port);
             return true;
         }
 
@@ -260,6 +267,22 @@ namespace oot::server {
                     auto li = game::ReadLink();
                     return Reply(Ok, &li, sizeof(li));
                 }
+                case Teleport: {
+                    if (size != 12) return Reply(BadArgs);
+                    float pos[3];
+                    memcpy(pos, p, 12);
+                    return Reply(game::Teleport(pos) ? Ok : BadAddress);
+                }
+                case Physics: {
+                    s32 n = game::FindPhysics(size > 0 && p[0]);
+                    return Reply(Ok, &n, sizeof(n));
+                }
+                case Health: {
+                    s32 hp[2] = {-1, -1};
+                    if (size > 0 && p[0]) game::RefillHealth();
+                    game::ReadHealth(&hp[0], &hp[1]);
+                    return Reply(Ok, hp, sizeof(hp));
+                }
                 default: return Reply(BadCommand);
             }
         }
@@ -288,6 +311,9 @@ namespace oot::server {
         }
 
     }
+
+    u16 Port() { return s_Port; }
+    bool HasClient() { return s_Client >= 0; }
 
     void OnFrame() {
         u64 frame = GetFrame();

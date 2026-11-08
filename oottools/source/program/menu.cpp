@@ -19,6 +19,14 @@ namespace oot::menu {
 
         bool s_Open;
         bool s_PendingRecord;
+        bool s_MoonJump;
+
+        constexpr int Slots = 3;
+        float s_Slots[Slots][3];
+        bool s_SlotUsed[Slots];
+
+        /* Link page items. */
+        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkRescan, LinkItems };
         Page s_Page = Page::Main;
         int s_Cursor;
         u64 s_Prev;
@@ -79,6 +87,7 @@ namespace oot::menu {
             switch (s_Page) {
                 case Page::Main: return 4;
                 case Page::Tas: return 3 + (s_FileCount > 0 ? s_FileCount : 0);
+                case Page::Link: return LinkItems;
                 default: return 0;
             }
         }
@@ -132,6 +141,31 @@ namespace oot::menu {
                         SetStatus(s.b);
                     }
                     break;
+                case Page::Link: {
+                    if (s_Cursor <= LinkLoad2) {
+                        int slot = s_Cursor / 2;
+                        if ((s_Cursor & 1) == 0) {
+                            auto li = game::ReadLink();
+                            if (li.valid) {
+                                memcpy(s_Slots[slot], li.pos, sizeof(li.pos));
+                                s_SlotUsed[slot] = true;
+                                game::FindPhysics(false);
+                                SetStatus("position saved");
+                            } else SetStatus("Link not found");
+                        } else if (s_SlotUsed[slot]) {
+                            SetStatus(game::Teleport(s_Slots[slot]) ? "position loaded" : "teleport failed (no physics record)");
+                        } else SetStatus("slot is empty");
+                    } else if (s_Cursor == LinkRefill) {
+                        SetStatus(game::RefillHealth() ? "health refilled" : "health not found");
+                    } else if (s_Cursor == LinkMoon) {
+                        s_MoonJump = !s_MoonJump;
+                        SetStatus(s_MoonJump ? "moon jump on: hold X" : "moon jump off");
+                    } else if (s_Cursor == LinkRescan) {
+                        Fmt f; f.S("physics records: ").I(game::FindPhysics(true));
+                        SetStatus(f.b);
+                    }
+                    break;
+                }
                 default: break;
             }
         }
@@ -191,10 +225,28 @@ namespace oot::menu {
                     Item(row++, 2, "Watches");
                     Item(row++, 3, "Close");
                     break;
-                case Page::Link:
+                case Page::Link: {
                     overlay::Put(1, row++, "Link", Yellow);
                     DrawLink(row);
+                    s32 hp = 0, max = 0;
+                    Fmt h; h.S("health ");
+                    if (game::ReadHealth(&hp, &max)) h.I(hp).S("/").I(max).S(" quarters"); else h.S("not found");
+                    Fmt ph; ph.S("  physics records ").I(game::PhysicsCount());
+                    h.S(ph.b);
+                    overlay::Put(2, row++, h.b, Gray);
+                    row++;
+                    for (int i = 0; i < Slots; i++) {
+                        Fmt sv; sv.S("Save position ").I(i + 1);
+                        if (s_SlotUsed[i]) sv.S("  (").F(s_Slots[i][0], 1).S(", ").F(s_Slots[i][1], 1).S(", ").F(s_Slots[i][2], 1).S(")");
+                        Item(row++, LinkSave0 + i * 2, sv.b);
+                        Fmt ld; ld.S("Load position ").I(i + 1);
+                        Item(row++, LinkLoad0 + i * 2, ld.b, s_SlotUsed[i] ? Green : Gray);
+                    }
+                    Item(row++, LinkRefill, "Refill health");
+                    Item(row++, LinkMoon, s_MoonJump ? "Moon jump: ON (hold X)" : "Moon jump: off", s_MoonJump ? Green : White);
+                    Item(row++, LinkRescan, "Rescan physics records");
                     break;
+                }
                 case Page::Tas: {
                     overlay::Put(1, row++, "TAS  (sd:/oottools/tas)", Yellow);
                     Item(row++, 0, pad::Recording() ? "Stop recording and save" : "Start recording", pad::Recording() ? Red : White);
@@ -214,6 +266,8 @@ namespace oot::menu {
                     Fmt b; b.S("pad ").H(st.buttons).S("  L ").I(st.lx).S(",").I(st.ly).S("  R ").I(st.rx).S(",").I(st.ry);
                     overlay::Put(2, row++, b.b, Gray);
                     Fmt t; t.S("polls ").I(pad::GetPollCount()); overlay::Put(2, row++, t.b, Gray);
+                    Fmt sv; sv.S("server port ").I(server::Port()).S(server::HasClient() ? "  client connected" : "  no client");
+                    overlay::Put(2, row++, sv.b, Gray);
                     break;
                 }
             }
@@ -243,7 +297,10 @@ namespace oot::menu {
         bool combo = (now & OpenCombo) == OpenCombo && (s_ComboPrev & OpenCombo) != OpenCombo;
         s_ComboPrev = now;
         if (combo) { Toggle(); return; }
-        if (!s_Open) return;
+        if (!s_Open) {
+            if (s_MoonJump && (now & pad::X)) game::Lift(0.15);
+            return;
+        }
         HandleInput();
         if (s_Open) Draw();
     }

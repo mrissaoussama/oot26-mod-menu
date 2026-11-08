@@ -1,5 +1,7 @@
 #include "game.hpp"
 #include "mem.hpp"
+#include "pad.hpp"
+#include "log.hpp"
 
 namespace oot::game {
 
@@ -8,6 +10,31 @@ namespace oot::game {
         constexpr PtrPath LinkObjPaths[] = {
             {0x4E371D0, 0x480}, {0x4E94858, 0x2E0}, {0x4E935B8, 0xEF8}, {0x4E94860, 0x328}, {0x4E94368, 0xD70},
         };
+
+        constexpr double PhysYOffset = 0.585;
+        constexpr int MaxPhys = 16;
+        u64 s_Phys[MaxPhys];
+        int s_PhysCount;
+
+        bool Near(double a, double b, double tol) { return a - b < tol && b - a < tol; }
+
+        bool PhysMatches(u64 a, const float pos[3], double tol) {
+            if (!mem::Accessible(a, 24, Perm_Rw)) return false;
+            auto d = reinterpret_cast<const double*>(a);
+            return Near(d[0], pos[0], tol) && Near(d[1], pos[1] + PhysYOffset, tol) && Near(d[2], pos[2], tol);
+        }
+
+        u64 HealthBlock() {
+            u64 obj = FindLinkObj(), a = 0, b = 0;
+            if (!obj || !mem::Read(obj + 8, a) || !a || !mem::Read(a + 0x6A0, b)) return 0;
+            return b;
+        }
+
+        u64 ParamAt(u64 block, u64 off) {
+            u64 p = 0, vt = 0;
+            if (!block || !mem::Read(block + off, p) || !p || !mem::Read(p, vt) || vt != mem::MainBase() + VtParam) return 0;
+            return p;
+        }
     }
 
     u64 FindLinkObj() {
@@ -35,6 +62,77 @@ namespace oot::game {
         if (mem::Read(mem::MainBase() + DisplayPosPtr, g) && g && mem::Read(g, q) && q && mem::Accessible(q + 0x29C, 12, Perm_R))
             memcpy(info.display, reinterpret_cast<const void*>(q + 0x29C), sizeof(info.display));
         return info;
+    }
+
+    bool ReadHealth(s32* hp, s32* max) {
+        u64 block = HealthBlock();
+        u64 p = ParamAt(block, 0x1C10), m = ParamAt(block, 0x1C18);
+        if (!p || !m) return false;
+        return mem::Read(p + 8, *hp) && mem::Read(m + 8, *max);
+    }
+
+    bool RefillHealth() {
+        u64 block = HealthBlock();
+        u64 p = ParamAt(block, 0x1C10), m = ParamAt(block, 0x1C18);
+        s32 max = 0;
+        if (!p || !m || !mem::Read(m + 8, max) || !mem::Accessible(p + 8, 4, Perm_Rw)) return false;
+        *reinterpret_cast<s32*>(p + 8) = max;
+        return true;
+    }
+
+    int PhysicsCount() { return s_PhysCount; }
+
+    int FindPhysics(bool force) {
+        LinkInfo li = ReadLink();
+        if (!li.valid) return 0;
+        if (!force && s_PhysCount) {
+            int ok = 0;
+            for (int i = 0; i < s_PhysCount; i++) if (PhysMatches(s_Phys[i], li.pos, 1.0)) s_Phys[ok++] = s_Phys[i];
+            s_PhysCount = ok;
+            if (ok) return ok;
+        }
+        /* Scan the heap for the x double, then check y and z next to it. */
+        u64 t0 = svcGetSystemTick();
+        auto& heap = exl::util::mem_layout::s_Heap;
+        double lo = li.pos[0] - 0.05, hi = li.pos[0] + 0.05;
+        int n = 0;
+        u64 addr = heap.m_Start, end = heap.GetEnd();
+        while (addr < end && n < MaxPhys) {
+            MemoryInfo info{};
+            u32 page = 0;
+            if (R_FAILED(svcQueryMemory(&info, &page, addr))) break;
+            u64 regionEnd = info.addr + info.size;
+            if (regionEnd <= addr) break;
+            if (info.type != 0 && (info.perm & Perm_Rw) == Perm_Rw) {
+                for (u64 a = (addr + 7) & ~7ull; a + 24 <= regionEnd && n < MaxPhys; a += 8) {
+                    double x = *reinterpret_cast<const double*>(a);
+                    if (x >= lo && x <= hi && PhysMatches(a, li.pos, 0.05)) s_Phys[n++] = a;
+                }
+            }
+            addr = regionEnd;
+        }
+        s_PhysCount = n;
+        u64 ms = (svcGetSystemTick() - t0) / 19200;
+        Line l; l << "[oottools] physics scan found "; l.Dec(n) << " in "; l.Dec(ms) << " ms";
+        return n;
+    }
+
+    bool Teleport(const float pos[3]) {
+        LinkInfo li = ReadLink();
+        if (!li.valid || !FindPhysics(false)) return false;
+        double d[3] = {double(pos[0]) - li.pos[0], double(pos[1]) - li.pos[1], double(pos[2]) - li.pos[2]};
+        for (int i = 0; i < s_PhysCount; i++) {
+            auto p = reinterpret_cast<double*>(s_Phys[i]);
+            p[0] += d[0]; p[1] += d[1]; p[2] += d[2];
+        }
+        pad::Nudge(2);
+        return true;
+    }
+
+    bool Lift(double dy) {
+        if (!FindPhysics(false)) return false;
+        for (int i = 0; i < s_PhysCount; i++) reinterpret_cast<double*>(s_Phys[i])[1] += dy;
+        return true;
     }
 
 }

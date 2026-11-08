@@ -33,6 +33,7 @@ namespace oot::pad {
         std::atomic<bool> s_LayoutOk{false};
         bool s_LayoutLogged;
         std::atomic<bool> s_Blocked{false};
+        std::atomic<u32> s_Nudge{0};
 
         /* Recording. */
         Entry s_Rec[MaxEntries];
@@ -139,7 +140,11 @@ namespace oot::pad {
                 for (int i = 0; i < keep; i++) s_LastReal[i] = states[i];
                 s_LastRealCount.store(keep);
                 CheckLayout(states, n);
-                if (s_Blocked.load() && s_LayoutOk.load()) Neutral(states, n);
+                if (s_Nudge.load() && s_LayoutOk.load()) {
+                    if (s_Blocked.load()) Neutral(states, n);
+                    for (int i = 0; i < n; i++) { states[i].lx = 0; states[i].ly = 4000; }
+                }
+                else if (s_Blocked.load() && s_LayoutOk.load()) Neutral(states, n);
                 else if (s_State.load() == static_cast<u32>(TasState::Playing) && s_LayoutOk.load()) Override(states, n);
             }
             return n;
@@ -150,7 +155,10 @@ namespace oot::pad {
         FullKeyHook::InstallAtFuncPtr(static_cast<int (*)(nn::hid::NpadFullKeyState*, int, const unsigned int&)>(nn::hid::GetNpadStates));
     }
 
+    void Nudge(u32 frames) { s_Nudge.store(frames + 1); }
+
     void OnFrame() {
+        if (u32 nf = s_Nudge.load()) s_Nudge.store(nf - 1);
         if (s_Recording.load() && !s_RecPaused.load()) {
             State st = LatestReal();
             u32 f = ++s_RecFrame;

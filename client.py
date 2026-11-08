@@ -10,22 +10,41 @@ Usage:
   python client.py link | overlay | menu
   python client.py play sd:/oottools/tas/rec1.txt
   python client.py rec out.txt               (record real input until Enter)
+  python client.py tp X Y Z | physics [rescan] | health [refill]
 """
 import socket
 import struct
 import sys
 
-PORT = 7331
+PORTS = range(7331, 7341)
 CMD = {'ping': 1, 'read': 2, 'write': 3, 'status': 4, 'tas_load': 5, 'tas_play': 6, 'tas_stop': 7, 'pad': 8,
-       'batch': 9, 'scan': 10, 'rec_start': 11, 'rec_stop': 12, 'play_file': 13, 'menu': 14, 'overlay': 15, 'link': 16}
+       'batch': 9, 'scan': 10, 'rec_start': 11, 'rec_stop': 12, 'play_file': 13, 'menu': 14, 'overlay': 15, 'link': 16,
+       'teleport': 17, 'physics': 18, 'health': 19}
 SCAN_KINDS = {'u32': 0, 'u64': 1, 'f32': 2, 'f64': 3}
 RESULT = {0: 'ok', 1: 'bad command', 2: 'bad args', 3: 'bad address'}
 TAS_STATES = {0: 'idle', 1: 'loaded', 2: 'playing'}
 
 
 class Game:
-    def __init__(self, host='127.0.0.1', port=PORT, timeout=5.0):
-        self.s = socket.create_connection((host, port), timeout=timeout)
+    def __init__(self, host='127.0.0.1', port=None, timeout=5.0):
+        """Connects to the first port that answers a ping (a stale socket from an earlier game
+        run can hold 7331 without answering)."""
+        last = None
+        for p in ([port] if port else PORTS):
+            try:
+                self.s = socket.create_connection((host, p), timeout=1.5)
+                self.s.settimeout(1.5)
+                self.ping()
+                self.s.settimeout(timeout)
+                self.port = p
+                return
+            except (OSError, ConnectionError) as e:
+                last = e
+                try:
+                    self.s.close()
+                except Exception:
+                    pass
+        raise ConnectionError('no oottools server on ports %s: %s' % (list(PORTS), last))
 
     def close(self):
         self.s.close()
@@ -128,6 +147,15 @@ class Game:
         disp = struct.unpack_from('<3f', b, 44)
         return {'valid': valid, 'obj': obj, 'pos': pos, 'vel': vel, 'state': state, 'display': disp}
 
+    def teleport(self, x, y, z):
+        self.call('teleport', struct.pack('<3f', x, y, z))
+
+    def physics(self, rescan=False):
+        return struct.unpack('<i', self.call('physics', bytes([1 if rescan else 0])))[0]
+
+    def health(self, refill=False):
+        return struct.unpack('<2i', self.call('health', bytes([1 if refill else 0])))
+
     def pad(self):
         b = self.call('pad')
         return [struct.unpack_from('<qQ4i2I', b, i) for i in range(0, len(b), 0x28)]
@@ -161,6 +189,12 @@ def main(argv):
         g.tas_stop()
     elif cmd == 'link':
         print(g.link())
+    elif cmd == 'tp':
+        g.teleport(*(float(v) for v in argv[2:5]))
+    elif cmd == 'physics':
+        print('records', g.physics(len(argv) > 2 and argv[2] == 'rescan'))
+    elif cmd == 'health':
+        print('hp, max', g.health(len(argv) > 2 and argv[2] == 'refill'))
     elif cmd == 'overlay':
         print(g.overlay())
     elif cmd == 'menu':

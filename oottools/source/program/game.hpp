@@ -6,6 +6,7 @@
 namespace oot::game {
 
     constexpr u64 VtLinkObj = 0x4B25E18;
+    constexpr u64 VtParam = 0x4B63438;
     constexpr u64 DisplayPosPtr = 0x4C7E740;
 
     struct LinkInfo {
@@ -20,5 +21,20 @@ namespace oot::game {
     /* Returns 0 if Link's object is not found. */
     u64 FindLinkObj();
     LinkInfo ReadLink();
+
+    /* Health in quarter hearts. Returns false if not found. */
+    bool ReadHealth(s32* hp, s32* max);
+    bool RefillHealth();
+
+    /* Physics position records (doubles x, y + 0.585, z). Found by a heap scan on first use and
+       checked against Link's position before every use. Returns the number of records. */
+    int FindPhysics(bool force);
+    int PhysicsCount();
+
+    /* Moves Link (all physics records, then a 2-frame stick nudge so the physics wakes up). */
+    bool Teleport(const float pos[3]);
+
+    /* Adds dy to Link's height in every physics record. */
+    bool Lift(double dy);
 
 }

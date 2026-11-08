@@ -10,6 +10,8 @@ namespace oot {
     namespace server {
         /* Called once per presented frame, never blocks waiting for a client. */
         void OnFrame();
+        u16 Port();
+        bool HasClient();
     }
 
 }
