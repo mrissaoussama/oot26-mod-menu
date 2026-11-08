@@ -310,7 +310,7 @@ namespace oot::menu {
         s_ComboPrev2 = now;
         if (combo) { Toggle(); return; }
         if (!s_Open) {
-            if (s_MoonJump && (now & pad::X)) game::Lift(0.15);
+            game::MoonJump(s_MoonJump && (now & pad::X), 6.0);
             return;
         }
         HandleInput();

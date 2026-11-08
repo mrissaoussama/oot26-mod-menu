@@ -19,7 +19,7 @@ import sys
 PORTS = range(7331, 7341)
 CMD = {'ping': 1, 'read': 2, 'write': 3, 'status': 4, 'tas_load': 5, 'tas_play': 6, 'tas_stop': 7, 'pad': 8,
        'batch': 9, 'scan': 10, 'rec_start': 11, 'rec_stop': 12, 'play_file': 13, 'menu': 14, 'overlay': 15, 'link': 16,
-       'teleport': 17, 'physics': 18, 'health': 19, 'pause': 20, 'step': 21}
+       'teleport': 17, 'physics': 18, 'health': 19, 'pause': 20, 'step': 21, 'pattern_search': 22}
 SCAN_KINDS = {'u32': 0, 'u64': 1, 'f32': 2, 'f64': 3}
 RESULT = {0: 'ok', 1: 'bad command', 2: 'bad args', 3: 'bad address'}
 TAS_STATES = {0: 'idle', 1: 'loaded', 2: 'playing'}
@@ -161,6 +161,13 @@ class Game:
 
     def step(self, frames=1):
         self.call('step', struct.pack('<I', frames))
+
+    def pattern_search(self, pairs, mode='u8', stride=1, max_mismatch=8, align=4):
+        """pairs: [(index, value)]. Finds heap bases where element[index] == value. mode: u8/bits/u32/u16."""
+        m = {'u8': 0, 'bits': 1, 'u32': 2, 'u16': 3}[mode]
+        payload = struct.pack('<5I', m, stride, max_mismatch, align, len(pairs)) + b''.join(struct.pack('<II', i, v) for i, v in pairs)
+        b = self.call('pattern_search', payload)
+        return [struct.unpack_from('<QI', b, i)[:2] for i in range(0, len(b), 16)]
 
     def pad(self):
         b = self.call('pad')

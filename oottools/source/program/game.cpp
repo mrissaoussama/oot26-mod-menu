@@ -129,6 +129,31 @@ namespace oot::game {
         return true;
     }
 
+    void MoonJump(bool held, double metersPerSecond) {
+        static bool s_Active;
+        static double s_Base[MaxPhys];
+        static double s_Lift;
+        static u64 s_Tick;
+        if (!held) { s_Active = false; return; }
+        if (!s_Active) {
+            if (!FindPhysics(false)) return;
+            for (int i = 0; i < s_PhysCount; i++) s_Base[i] = reinterpret_cast<const double*>(s_Phys[i])[1];
+            s_Lift = 0;
+            s_Tick = svcGetSystemTick();
+            s_Active = true;
+            return;
+        }
+        u64 now = svcGetSystemTick();
+        double dt = double(now - s_Tick) / 19200000.0;
+        s_Tick = now;
+        if (dt > 0.1) dt = 0.1;
+        s_Lift += metersPerSecond * dt;
+        for (int i = 0; i < s_PhysCount; i++) {
+            if (!mem::Accessible(s_Phys[i], 24, Perm_Rw)) { s_Active = false; return; }
+            reinterpret_cast<double*>(s_Phys[i])[1] = s_Base[i] + s_Lift;
+        }
+    }
+
     bool Lift(double dy) {
         if (!FindPhysics(false)) return false;
         for (int i = 0; i < s_PhysCount; i++) reinterpret_cast<double*>(s_Phys[i])[1] += dy;

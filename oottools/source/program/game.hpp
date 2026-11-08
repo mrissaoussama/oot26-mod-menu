@@ -37,4 +37,8 @@ namespace oot::game {
     /* Adds dy to Link's height in every physics record. */
     bool Lift(double dy);
 
+    /* Moon jump: while held, Link's height is set to (height when pressed + speed * time held) every
+       frame, which overrides gravity. */
+    void MoonJump(bool held, double metersPerSecond);
+
 }

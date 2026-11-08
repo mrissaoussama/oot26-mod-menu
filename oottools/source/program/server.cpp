@@ -38,7 +38,7 @@ namespace oot::server {
 
         enum Cmd : u8 { Ping = 1, Read = 2, Write = 3, Status = 4, TasLoad = 5, TasPlay = 6, TasStop = 7, Pad = 8,
                        Batch = 9, Scan = 10, RecStart = 11, RecStop = 12, PlayFile = 13, Menu = 14, OverlayInfo = 15, Link = 16,
-                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21 };
+                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21, PatternSearch = 22 };
         enum Result : u8 { Ok = 0, BadCommand = 1, BadArgs = 2, BadAddress = 3 };
 
         s32 s_Listen = -1;
@@ -50,6 +50,21 @@ namespace oot::server {
         u8 s_Batch[0x10000];
         constexpr u32 MaxScan = 0x2000;
         u64 s_ScanOut[MaxScan];
+
+        /* Pattern search: find a base where element[index] == value for a list of known pairs. */
+        struct PatternPair { u32 index; u32 value; };
+        constexpr u32 MaxPairs = 0x4000;
+        PatternPair s_Pairs[MaxPairs];
+
+        u32 ElementAt(u64 base, u32 mode, u32 stride, u32 index) {
+            if (mode == 1) return (reinterpret_cast<const u8*>(base)[index >> 3] >> (index & 7)) & 1;
+            u64 a = base + u64(index) * stride;
+            switch (mode) {
+                case 0: return *reinterpret_cast<const u8*>(a);
+                case 2: return *reinterpret_cast<const u32*>(a);
+                default: return *reinterpret_cast<const u16*>(a);
+            }
+        }
 
         u16 Htons(u16 v) { return static_cast<u16>((v >> 8) | (v << 8)); }
 
@@ -293,6 +308,39 @@ namespace oot::server {
                     u32 n = size >= 4 ? Get<u32>(p) : 1;
                     control::Step(n);
                     return Reply(Ok);
+                }
+                case PatternSearch: {
+                    /* u32 mode (0 u8, 1 bits, 2 u32, 3 u16), u32 stride, u32 maxMismatch, u32 align, u32 count, count x (u32 index, u32 value) */
+                    if (size < 20) return Reply(BadArgs);
+                    u32 mode = Get<u32>(p), stride = Get<u32>(p + 4), maxMis = Get<u32>(p + 8), align = Get<u32>(p + 12), count = Get<u32>(p + 16);
+                    if (count == 0 || count > MaxPairs || size != 20 + count * 8ull || align == 0) return Reply(BadArgs);
+                    memcpy(s_Pairs, p + 20, count * 8ull);
+                    u32 maxIndex = 0;
+                    for (u32 i = 0; i < count; i++) if (s_Pairs[i].index > maxIndex) maxIndex = s_Pairs[i].index;
+                    u64 span = mode == 1 ? (maxIndex >> 3) + 1 : u64(maxIndex) * stride + (mode == 2 ? 4 : mode == 3 ? 2 : 1);
+                    struct Hit { u64 base; u32 mismatches; u32 pad; };
+                    Hit hits[32];
+                    u32 found = 0;
+                    auto& heap = exl::util::mem_layout::s_Heap;
+                    u64 addr = heap.m_Start, end = heap.GetEnd();
+                    while (addr < end && found < 32) {
+                        MemoryInfo info{};
+                        u32 page = 0;
+                        if (R_FAILED(svcQueryMemory(&info, &page, addr))) break;
+                        u64 regionEnd = info.addr + info.size;
+                        if (regionEnd <= addr) break;
+                        if (info.type != 0 && (info.perm & Perm_Rw) == Perm_Rw && info.size > span) {
+                            for (u64 b = (info.addr + align - 1) / align * align; b + span <= regionEnd && found < 32; b += align) {
+                                u32 mis = 0;
+                                for (u32 i = 0; i < count; i++) {
+                                    if (ElementAt(b, mode, stride, s_Pairs[i].index) != s_Pairs[i].value && ++mis > maxMis) break;
+                                }
+                                if (mis <= maxMis) hits[found++] = Hit{b, mis, 0};
+                            }
+                        }
+                        addr = regionEnd;
+                    }
+                    return Reply(Ok, hits, found * sizeof(Hit));
                 }
                 default: return Reply(BadCommand);
             }
