@@ -78,6 +78,24 @@ ns2jb (Oct 2026) is a tethered software exploit for firmware 23.0.1 that swaps a
 ExeFS, so an exefs mod like this one should be loadable there later. Not a goal now; the target
 is Lichii. Keep the mod free of emulator-only tricks so it can move to hardware later.
 
+## Setup (done)
+
+- MSYS2 (winget `MSYS2.MSYS2`, `C:\msys64`) with the devkitPro pacman repos `dkp-libs` and
+  `dkp-windows`. Keys BC26F752D25B92CE272E0F44F7FD5492264BB9D0 and
+  032F4C9D0B8FF3BC84019B7862C7609ADA219C60 are imported and locally signed (the keyring
+  package URL returns 403 to curl; pacman itself downloads fine).
+- Packages: devkitA64 (GCC 16.1), devkita64-binutils, libnx, switch-tools, general-tools, make,
+  python, git.
+- `mod/oottools` is exlaunch at upstream commit f9f4b0d (shadowninja108/exlaunch), vendored.
+  Changes: `config.mk` (program id, npdm json, `-Wno-error=non-c-typedef-for-linkage` for
+  GCC 16), `misc/npdm-json/application.json` title id, `source/program/main.cpp`.
+- Build: `C:\msys64\usr\bin\bash.exe -lc 'export DEVKITPRO=/opt/devkitpro; cd <mod/oottools>; make -j8'`
+  gives `deploy/subsdk9` (and `deploy/main.npdm`, not installed for now).
+- Install: copy `deploy/subsdk9` to `%APPDATA%\eden\load\0400486024DEC000\oottools\exefs\`.
+- Logging: `svcOutputDebugString` goes to the Lichii log (`%APPDATA%\eden\log\eden_log.txt`)
+  with `log_filter="*:Info Debug.Emulated:Debug"` in qt-config.ini (backup:
+  `qt-config.ini.bak-oottools`).
+
 ## Phases
 
 ### Phase 0: feasibility (first)
