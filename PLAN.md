@@ -96,6 +96,25 @@ is Lichii. Keep the mod free of emulator-only tricks so it can move to hardware 
   with `log_filter="*:Info Debug.Emulated:Debug"` in qt-config.ini (backup:
   `qt-config.ini.bak-oottools`).
 
+## Status (2026-11-08)
+
+- Phase 0 done: Lichii loads `subsdk9`, hooks run, game plays normally.
+- Main base changes every boot (seen 0x8092b000, 0x80eb7000, 0x804dc000, 0x8042f000): always
+  work relative to main. Lichii applies built-in patches to main ("Max Resolution",
+  "Dynamic FPS"), which are the 3 pages that differ from the file.
+- Input: the game calls `GetNpadStates(NpadFullKeyState*, 16, id)` from main+0x3469670
+  (function main+0x34693a4) on a 60 Hz poll, independent of the game frame rate (30 fps in
+  gameplay, 60 in menus). Layout confirmed: 16 entries of 0x28 bytes, sampling numbers
+  consecutive, attributes 3.
+- Frames: counted from `nvnQueuePresentTexture` (wrapped through `nvnBootstrapLoader` ->
+  `nvnDeviceGetProcAddress`).
+- Network: the game initializes nn::socket itself. Lichii's airplane mode must be off
+  (`airplane_mode=false`), otherwise every socket() fails with errno 107.
+- Phase 1 working: server on TCP 7331 (`mod/client.py`), memory reads match the CE pointer
+  chain, TAS playback through the mod moves Link frame by frame with Lichii in the background
+  (no window focus, no hotkeys). Requests are served once per frame (~16 per second at the
+  current frame rate), so bulk reads should be batched into one request.
+
 ## Phases
 
 ### Phase 0: feasibility (first)
