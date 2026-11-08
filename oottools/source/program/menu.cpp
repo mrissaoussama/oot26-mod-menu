@@ -21,6 +21,8 @@ namespace oot::menu {
         bool s_Open;
         bool s_PendingRecord;
         bool s_MoonJump;
+        game::AirSettings s_Air{false, false, 4.5f, 0.93f, 4.0f};
+        u64 s_AirPrev;
         bool s_RetryMode;
 
         constexpr int Slots = 3;
@@ -28,7 +30,7 @@ namespace oot::menu {
         bool s_SlotUsed[Slots];
 
         /* Link page items. */
-        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkRescan, LinkItems };
+        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkRescan, LinkItems };
         Page s_Page = Page::Main;
         int s_Cursor;
         u64 s_Prev;
@@ -167,6 +169,12 @@ namespace oot::menu {
                     } else if (s_Cursor == LinkMoon) {
                         s_MoonJump = !s_MoonJump;
                         SetStatus(s_MoonJump ? "moon jump on: hold X" : "moon jump off");
+                    } else if (s_Cursor == LinkAirJump) {
+                        s_Air.airJump = !s_Air.airJump;
+                        SetStatus(s_Air.airJump ? "air jump on: press X in the air" : "air jump off");
+                    } else if (s_Cursor == LinkSteer) {
+                        s_Air.steer = !s_Air.steer;
+                        SetStatus(s_Air.steer ? "air steering on" : "air steering off");
                     } else if (s_Cursor == LinkRescan) {
                         Fmt f; f.S("physics records: ").I(game::FindPhysics(true));
                         SetStatus(f.b);
@@ -242,7 +250,6 @@ namespace oot::menu {
                     Fmt ph; ph.S("  physics records ").I(game::PhysicsCount());
                     h.S(ph.b);
                     overlay::Put(2, row++, h.b, Gray);
-                    row++;
                     for (int i = 0; i < Slots; i++) {
                         Fmt sv; sv.S("Save position ").I(i + 1);
                         if (s_SlotUsed[i]) sv.S("  (").F(s_Slots[i][0], 1).S(", ").F(s_Slots[i][1], 1).S(", ").F(s_Slots[i][2], 1).S(")");
@@ -252,6 +259,8 @@ namespace oot::menu {
                     }
                     Item(row++, LinkRefill, "Refill health");
                     Item(row++, LinkMoon, s_MoonJump ? "Moon jump: ON (hold X)" : "Moon jump: off", s_MoonJump ? Green : White);
+                    Item(row++, LinkAirJump, s_Air.airJump ? "Air jump (v2): ON  X in the air" : "Air jump (v2): off", s_Air.airJump ? Green : White);
+                    Item(row++, LinkSteer, s_Air.steer ? "Air steering: ON" : "Air steering: off", s_Air.steer ? Green : White);
                     Item(row++, LinkRescan, "Rescan physics records");
                     break;
                 }
@@ -310,7 +319,10 @@ namespace oot::menu {
         s_ComboPrev2 = now;
         if (combo) { Toggle(); return; }
         if (!s_Open) {
-            game::MoonJump(s_MoonJump && (now & pad::X), 6.0);
+            auto eff = pad::Effective();
+            game::MoonJump(s_MoonJump && (eff.buttons & pad::X), 6.0);
+            game::AirControl(s_Air, eff.buttons, s_AirPrev, eff.lx, eff.ly);
+            s_AirPrev = eff.buttons;
             return;
         }
         HandleInput();

@@ -267,6 +267,16 @@ namespace oot::pad {
         return best;
     }
 
+    State Effective() {
+        State st = LatestReal();
+        if (s_State.load() == static_cast<u32>(TasState::Playing) && s_LayoutOk.load()) {
+            const Entry& e = s_Current[s_CurrentIndex.load(std::memory_order_acquire)];
+            st.buttons = e.buttons;
+            st.lx = e.lx; st.ly = e.ly; st.rx = e.rx; st.ry = e.ry;
+        }
+        return st;
+    }
+
     void SetBlocked(bool blocked) { s_Blocked.store(blocked); }
 
     void RecordStart() {

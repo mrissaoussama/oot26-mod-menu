@@ -154,6 +154,66 @@ namespace oot::game {
         }
     }
 
+    bool CameraAxes(float right[2], float forward[2]) {
+        u64 p = 0, c = 0;
+        if (!mem::Read(mem::MainBase() + CameraPtr, p) || !p || !mem::Read(p + 0x68, c) || !c) return false;
+        if (!mem::Accessible(c + 8, 48, Perm_R)) return false;
+        auto v = reinterpret_cast<const float*>(c + 8);
+        float rx = v[0], rz = v[2], fx = -v[8], fz = -v[10];
+        float rn = __builtin_sqrtf(rx * rx + rz * rz), fn = __builtin_sqrtf(fx * fx + fz * fz);
+        if (rn < 1e-3f || fn < 1e-3f) return false;
+        right[0] = rx / rn; right[1] = rz / rn;
+        forward[0] = fx / fn; forward[1] = fz / fn;
+        return true;
+    }
+
+    void AirControl(const AirSettings& s, u64 buttons, u64 prevButtons, s32 lx, s32 ly) {
+        static bool s_Arc;
+        static double s_Y[MaxPhys];
+        static float s_Vy;
+        static int s_Frames;
+        if (!s.airJump && !s.steer) { s_Arc = false; return; }
+        LinkInfo li = ReadLink();
+        if (!li.valid) { s_Arc = false; return; }
+        bool inAir = li.stateBits & 0x40;
+        bool jumpEdge = (buttons & pad::X) && !(prevButtons & pad::X);
+        if (s.airJump && inAir && jumpEdge && FindPhysics(false)) {
+            for (int i = 0; i < s_PhysCount; i++) s_Y[i] = reinterpret_cast<const double*>(s_Phys[i])[1];
+            s_Vy = s.launchSpeed;
+            s_Frames = 0;
+            s_Arc = true;
+        }
+        if (s_Arc) {
+            s_Frames++;
+            /* Hand back to the game when landed or when falling faster than the game would. */
+            if ((!inAir && s_Frames > 2) || s_Vy < -12.0f) {
+                s_Arc = false;
+            } else {
+                double dy = s_Vy / 30.0;
+                s_Vy -= s.gravityPerFrame;
+                for (int i = 0; i < s_PhysCount; i++) {
+                    if (!mem::Accessible(s_Phys[i], 24, Perm_Rw)) { s_Arc = false; break; }
+                    s_Y[i] += dy;
+                    reinterpret_cast<double*>(s_Phys[i])[1] = s_Y[i];
+                }
+            }
+        }
+        if (s.steer && inAir && (lx || ly) && FindPhysics(false)) {
+            float r[2], f[2];
+            if (CameraAxes(r, f)) {
+                float sx = lx / 32767.0f, sy = ly / 32767.0f;
+                float dx = (r[0] * sx + f[0] * sy) * s.steerSpeed / 30.0f;
+                float dz = (r[1] * sx + f[1] * sy) * s.steerSpeed / 30.0f;
+                for (int i = 0; i < s_PhysCount; i++) {
+                    if (!mem::Accessible(s_Phys[i], 24, Perm_Rw)) break;
+                    auto p = reinterpret_cast<double*>(s_Phys[i]);
+                    p[0] += dx;
+                    p[2] += dz;
+                }
+            }
+        }
+    }
+
     bool Lift(double dy) {
         if (!FindPhysics(false)) return false;
         for (int i = 0; i < s_PhysCount; i++) reinterpret_cast<double*>(s_Phys[i])[1] += dy;

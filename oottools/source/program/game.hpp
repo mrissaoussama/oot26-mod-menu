@@ -8,6 +8,7 @@ namespace oot::game {
     constexpr u64 VtLinkObj = 0x4B25E18;
     constexpr u64 VtParam = 0x4B63438;
     constexpr u64 DisplayPosPtr = 0x4C7E740;
+    constexpr u64 CameraPtr = 0x4E98068; /* [[main+0x4E98068]+0x68] = game camera, view matrix at +8 */
 
     struct LinkInfo {
         bool valid;
@@ -40,5 +41,21 @@ namespace oot::game {
     /* Moon jump: while held, Link's height is set to (height when pressed + speed * time held) every
        frame, which overrides gravity. */
     void MoonJump(bool held, double metersPerSecond);
+
+    /* Moon jump v2, called once per frame:
+       - jump pressed while in the air starts a new jump arc (launch speed, then the game's gravity per frame),
+       - while in the air the left stick moves Link relative to the camera.
+       Height and position are written to the physics records every frame, like moon jump. */
+    struct AirSettings {
+        bool airJump;
+        bool steer;
+        float launchSpeed;    /* m/s, game jump is about 4.2-4.5 */
+        float gravityPerFrame; /* m/s lost per frame, measured about 0.93 at 30 fps */
+        float steerSpeed;     /* m/s at full stick */
+    };
+    void AirControl(const AirSettings& s, u64 buttons, u64 prevButtons, s32 lx, s32 ly);
+
+    /* Camera right and forward on the ground plane (unit vectors x,z). False if not found. */
+    bool CameraAxes(float right[2], float forward[2]);
 
 }

@@ -44,6 +44,9 @@ namespace oot::pad {
     /* Latest real input of player 1 (before any override). */
     State LatestReal();
 
+    /* Input the game sees this frame: the TAS line while playing, otherwise the real input. */
+    State Effective();
+
     /* While blocked (menu open) the game sees neutral input. */
     void SetBlocked(bool blocked);
 
