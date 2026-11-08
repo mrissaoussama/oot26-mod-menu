@@ -83,6 +83,84 @@ namespace oot::game {
     int PhysicsCount() { return s_PhysCount; }
     u64 PhysicsRecord(int i) { return i >= 0 && i < s_PhysCount ? s_Phys[i] : 0; }
 
+    namespace {
+        /* Incremental heap scan: a slice per frame so the game keeps running. */
+        struct PhysScan {
+            bool active;
+            u64 addr, end, regionEnd;
+            bool regionOk;
+            u64 bytesDone, bytesTotal, t0;
+            int n;
+            u64 found[MaxPhys];
+        } s_Scan;
+
+        void StartScan() {
+            auto& heap = exl::util::mem_layout::s_Heap;
+            s_Scan = {};
+            s_Scan.active = true;
+            s_Scan.addr = heap.m_Start;
+            s_Scan.end = heap.GetEnd();
+            s_Scan.t0 = svcGetSystemTick();
+            /* Mapped size for the progress display. */
+            for (u64 a = heap.m_Start; a < s_Scan.end;) {
+                MemoryInfo info{};
+                u32 page = 0;
+                if (R_FAILED(svcQueryMemory(&info, &page, a)) || info.addr + info.size <= a) break;
+                if (info.type != 0 && (info.perm & Perm_Rw) == Perm_Rw) s_Scan.bytesTotal += info.addr + info.size - a;
+                a = info.addr + info.size;
+            }
+            Line l; l << "[oottools] physics scan started, mapped heap "; l.Dec(s_Scan.bytesTotal >> 20) << " MB";
+        }
+    }
+
+    void PhysicsScanStep(u64 budget) {
+        if (!s_Scan.active) return;
+        LinkInfo li = ReadLink();
+        if (!li.valid) return;
+        double lo = li.pos[0] - 0.05, hi = li.pos[0] + 0.05;
+        double ylo = li.pos[1] + PhysYOffset - 0.05, yhi = li.pos[1] + PhysYOffset + 0.05;
+        double zlo = li.pos[2] - 0.05, zhi = li.pos[2] + 0.05;
+        while (budget && s_Scan.addr < s_Scan.end && s_Scan.n < MaxPhys) {
+            if (s_Scan.addr >= s_Scan.regionEnd) {
+                MemoryInfo info{};
+                u32 page = 0;
+                if (R_FAILED(svcQueryMemory(&info, &page, s_Scan.addr)) || info.addr + info.size <= s_Scan.addr) { s_Scan.addr = s_Scan.end; break; }
+                s_Scan.regionEnd = info.addr + info.size;
+                s_Scan.regionOk = info.type != 0 && (info.perm & Perm_Rw) == Perm_Rw;
+                s_Scan.addr = (s_Scan.addr + 7) & ~7ull;
+                if (!s_Scan.regionOk) { s_Scan.addr = s_Scan.regionEnd; continue; }
+            }
+            u64 stop = s_Scan.regionEnd - 24;
+            if (stop > s_Scan.addr + budget) stop = s_Scan.addr + budget;
+            u64 a = s_Scan.addr;
+            for (; a < stop; a += 8) {
+                double x = *reinterpret_cast<const double*>(a);
+                if (x >= lo && x <= hi) {
+                    auto d = reinterpret_cast<const double*>(a);
+                    if (d[1] >= ylo && d[1] <= yhi && d[2] >= zlo && d[2] <= zhi && s_Scan.n < MaxPhys) s_Scan.found[s_Scan.n++] = a;
+                }
+            }
+            u64 done = a - s_Scan.addr;
+            budget = done >= budget ? 0 : budget - done;
+            s_Scan.bytesDone += done;
+            s_Scan.addr = a;
+            if (a >= s_Scan.regionEnd - 24) s_Scan.addr = s_Scan.regionEnd;
+        }
+        if (s_Scan.addr >= s_Scan.end || s_Scan.n >= MaxPhys) {
+            s_Scan.active = false;
+            for (int i = 0; i < s_Scan.n; i++) s_Phys[i] = s_Scan.found[i];
+            s_PhysCount = s_Scan.n;
+            u64 ms = (svcGetSystemTick() - s_Scan.t0) / 19200;
+            Line l; l << "[oottools] physics scan found "; l.Dec(s_PhysCount) << " in "; l.Dec(ms) << " ms";
+        }
+    }
+
+    int PhysicsScanPercent() {
+        if (!s_Scan.active) return -1;
+        if (!s_Scan.bytesTotal) return 0;
+        return static_cast<int>(s_Scan.bytesDone * 100 / s_Scan.bytesTotal);
+    }
+
     int FindPhysics(bool force) {
         LinkInfo li = ReadLink();
         if (!li.valid) return 0;
@@ -92,30 +170,11 @@ namespace oot::game {
             s_PhysCount = ok;
             if (ok) return ok;
         }
-        /* Scan the heap for the x double, then check y and z next to it. */
-        u64 t0 = svcGetSystemTick();
-        auto& heap = exl::util::mem_layout::s_Heap;
-        double lo = li.pos[0] - 0.05, hi = li.pos[0] + 0.05;
-        int n = 0;
-        u64 addr = heap.m_Start, end = heap.GetEnd();
-        while (addr < end && n < MaxPhys) {
-            MemoryInfo info{};
-            u32 page = 0;
-            if (R_FAILED(svcQueryMemory(&info, &page, addr))) break;
-            u64 regionEnd = info.addr + info.size;
-            if (regionEnd <= addr) break;
-            if (info.type != 0 && (info.perm & Perm_Rw) == Perm_Rw) {
-                for (u64 a = (addr + 7) & ~7ull; a + 24 <= regionEnd && n < MaxPhys; a += 8) {
-                    double x = *reinterpret_cast<const double*>(a);
-                    if (x >= lo && x <= hi && PhysMatches(a, li.pos, 0.05)) s_Phys[n++] = a;
-                }
-            }
-            addr = regionEnd;
+        if (force || !s_Scan.active) {
+            s_PhysCount = 0;
+            StartScan();
         }
-        s_PhysCount = n;
-        u64 ms = (svcGetSystemTick() - t0) / 19200;
-        Line l; l << "[oottools] physics scan found "; l.Dec(n) << " in "; l.Dec(ms) << " ms";
-        return n;
+        return 0;
     }
 
     bool Teleport(const float pos[3]) {

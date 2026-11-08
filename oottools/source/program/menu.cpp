@@ -159,10 +159,10 @@ namespace oot::menu {
                                 memcpy(s_Slots[slot], li.pos, sizeof(li.pos));
                                 s_SlotUsed[slot] = true;
                                 game::FindPhysics(false);
-                                SetStatus("position saved");
+                                SetStatus(game::PhysicsCount() ? "position saved" : "position saved (physics scan running)");
                             } else SetStatus("Link not found");
                         } else if (s_SlotUsed[slot]) {
-                            SetStatus(game::Teleport(s_Slots[slot]) ? "position loaded" : "teleport failed (no physics record)");
+                            SetStatus(game::Teleport(s_Slots[slot]) ? "position loaded" : "physics scan running, try again");
                         } else SetStatus("slot is empty");
                     } else if (s_Cursor == LinkRefill) {
                         SetStatus(game::RefillHealth() ? "health refilled" : "health not found");
@@ -176,8 +176,8 @@ namespace oot::menu {
                         s_Air.steer = !s_Air.steer;
                         SetStatus(s_Air.steer ? "air steering on" : "air steering off");
                     } else if (s_Cursor == LinkRescan) {
-                        Fmt f; f.S("physics records: ").I(game::FindPhysics(true));
-                        SetStatus(f.b);
+                        game::FindPhysics(true);
+                        SetStatus("physics scan started");
                     }
                     break;
                 }
@@ -248,6 +248,7 @@ namespace oot::menu {
                     Fmt h; h.S("health ");
                     if (game::ReadHealth(&hp, &max)) h.I(hp).S("/").I(max).S(" quarters"); else h.S("not found");
                     Fmt ph; ph.S("  physics records ").I(game::PhysicsCount());
+                    if (game::PhysicsScanPercent() >= 0) ph.S(" (scanning ").I(game::PhysicsScanPercent()).S("%)");
                     h.S(ph.b);
                     overlay::Put(2, row++, h.b, Gray);
                     for (int i = 0; i < Slots; i++) {
@@ -314,6 +315,7 @@ namespace oot::menu {
     }
 
     void OnFrame() {
+        game::PhysicsScanStep(32ull << 20);
         u64 now = pad::LatestReal().buttons;
         static u64 s_ComboPrev;
         static u64 s_ComboPrev2;

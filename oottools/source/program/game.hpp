@@ -27,10 +27,14 @@ namespace oot::game {
     bool ReadHealth(s32* hp, s32* max);
     bool RefillHealth();
 
-    /* Physics position records (doubles x, y + 0.585, z). Found by a heap scan on first use and
-       checked against Link's position before every use. Returns the number of records. */
+    /* Physics position records (doubles x, y + 0.585, z), checked against Link's position before every use.
+       When they are missing a background heap scan starts (PhysicsScanStep) and 0 is returned until it ends. */
     int FindPhysics(bool force);
     int PhysicsCount();
+    /* Runs part of a pending physics scan; budget in bytes. Call once per frame. */
+    void PhysicsScanStep(u64 budget);
+    /* -1 when no scan is running. */
+    int PhysicsScanPercent();
     u64 PhysicsRecord(int i);
 
     /* Moves Link (all physics records, then a 2-frame stick nudge so the physics wakes up). */
