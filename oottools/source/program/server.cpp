@@ -5,6 +5,7 @@
 #include "menu.hpp"
 #include "overlay.hpp"
 #include "game.hpp"
+#include "control.hpp"
 #include <cstring>
 
 /* nn::socket C API (exported by sdk, already initialized by the game). */
@@ -37,7 +38,7 @@ namespace oot::server {
 
         enum Cmd : u8 { Ping = 1, Read = 2, Write = 3, Status = 4, TasLoad = 5, TasPlay = 6, TasStop = 7, Pad = 8,
                        Batch = 9, Scan = 10, RecStart = 11, RecStop = 12, PlayFile = 13, Menu = 14, OverlayInfo = 15, Link = 16,
-                       Teleport = 17, Physics = 18, Health = 19 };
+                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21 };
         enum Result : u8 { Ok = 0, BadCommand = 1, BadArgs = 2, BadAddress = 3 };
 
         s32 s_Listen = -1;
@@ -282,6 +283,16 @@ namespace oot::server {
                     if (size > 0 && p[0]) game::RefillHealth();
                     game::ReadHealth(&hp[0], &hp[1]);
                     return Reply(Ok, hp, sizeof(hp));
+                }
+                case Pause: {
+                    if (size > 0) control::SetPaused(p[0] != 0);
+                    u8 paused = control::Paused();
+                    return Reply(Ok, &paused, 1);
+                }
+                case Step: {
+                    u32 n = size >= 4 ? Get<u32>(p) : 1;
+                    control::Step(n);
+                    return Reply(Ok);
                 }
                 default: return Reply(BadCommand);
             }

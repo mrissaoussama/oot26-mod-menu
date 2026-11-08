@@ -19,7 +19,7 @@ import sys
 PORTS = range(7331, 7341)
 CMD = {'ping': 1, 'read': 2, 'write': 3, 'status': 4, 'tas_load': 5, 'tas_play': 6, 'tas_stop': 7, 'pad': 8,
        'batch': 9, 'scan': 10, 'rec_start': 11, 'rec_stop': 12, 'play_file': 13, 'menu': 14, 'overlay': 15, 'link': 16,
-       'teleport': 17, 'physics': 18, 'health': 19}
+       'teleport': 17, 'physics': 18, 'health': 19, 'pause': 20, 'step': 21}
 SCAN_KINDS = {'u32': 0, 'u64': 1, 'f32': 2, 'f64': 3}
 RESULT = {0: 'ok', 1: 'bad command', 2: 'bad args', 3: 'bad address'}
 TAS_STATES = {0: 'idle', 1: 'loaded', 2: 'playing'}
@@ -156,6 +156,12 @@ class Game:
     def health(self, refill=False):
         return struct.unpack('<2i', self.call('health', bytes([1 if refill else 0])))
 
+    def pause(self, paused=None):
+        return bool(self.call('pause', b'' if paused is None else bytes([1 if paused else 0]))[0])
+
+    def step(self, frames=1):
+        self.call('step', struct.pack('<I', frames))
+
     def pad(self):
         b = self.call('pad')
         return [struct.unpack_from('<qQ4i2I', b, i) for i in range(0, len(b), 0x28)]
@@ -189,6 +195,10 @@ def main(argv):
         g.tas_stop()
     elif cmd == 'link':
         print(g.link())
+    elif cmd == 'pause':
+        print('paused', g.pause(None if len(argv) < 3 else argv[2] in ('1', 'on')))
+    elif cmd == 'step':
+        g.step(int(argv[2]) if len(argv) > 2 else 1)
     elif cmd == 'tp':
         g.teleport(*(float(v) for v in argv[2:5]))
     elif cmd == 'physics':

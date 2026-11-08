@@ -5,6 +5,7 @@
 #include "sdfs.hpp"
 #include "server.hpp"
 #include "log.hpp"
+#include "control.hpp"
 #include <cstring>
 
 namespace oot::menu {
@@ -20,6 +21,7 @@ namespace oot::menu {
         bool s_Open;
         bool s_PendingRecord;
         bool s_MoonJump;
+        bool s_RetryMode;
 
         constexpr int Slots = 3;
         float s_Slots[Slots][3];
@@ -86,7 +88,7 @@ namespace oot::menu {
         int ItemCount() {
             switch (s_Page) {
                 case Page::Main: return 4;
-                case Page::Tas: return 3 + (s_FileCount > 0 ? s_FileCount : 0);
+                case Page::Tas: return 4 + (s_FileCount > 0 ? s_FileCount : 0);
                 case Page::Link: return LinkItems;
                 default: return 0;
             }
@@ -131,10 +133,15 @@ namespace oot::menu {
                     } else if (s_Cursor == 2) {
                         ListFiles();
                         SetStatus(s_FileCount < 0 ? "sd card unavailable" : "list refreshed");
+                    } else if (s_Cursor == 3) {
+                        s_RetryMode = !s_RetryMode;
+                        SetStatus(s_RetryMode ? (s_SlotUsed[0] ? "retry mode on" : "retry mode on: save position 1 first") : "retry mode off");
                     } else {
-                        int i = s_Cursor - 3;
+                        int i = s_Cursor - 4;
                         Fmt path; path.S(sdfs::TasDir).S("/").S(s_Files[i]);
-                        s32 n = pad::PlayFile(path.b);
+                        u32 delay = 0;
+                        if (s_RetryMode && s_SlotUsed[0] && game::Teleport(s_Slots[0])) delay = 4;
+                        s32 n = pad::PlayFile(path.b, delay);
                         Fmt s;
                         if (n > 0) { s.S("playing ").S(s_Files[i]); Toggle(); }
                         else s.S("load failed: ").S(s_Files[i]);
@@ -216,6 +223,7 @@ namespace oot::menu {
             Fmt title; title.S("oottools  frame ").I(GetFrame());
             if (pad::Recording()) title.S("  REC ").I(pad::RecordFrames());
             if (pad::GetTasState() == pad::TasState::Playing) title.S("  TAS ").I(pad::GetTasFrame()).S("/").I(pad::GetTasLength());
+            if (control::Paused()) title.S("  PAUSED");
             overlay::Put(1, 0, title.b, Yellow);
             int row = 2;
             switch (s_Page) {
@@ -252,10 +260,11 @@ namespace oot::menu {
                     Item(row++, 0, pad::Recording() ? "Stop recording and save" : "Start recording", pad::Recording() ? Red : White);
                     Item(row++, 1, "Stop playback");
                     Item(row++, 2, "Refresh list");
+                    Item(row++, 3, s_RetryMode ? "Retry mode: ON (load position 1, then play)" : "Retry mode: off", s_RetryMode ? Green : White);
                     if (s_FileCount < 0) overlay::Put(2, row++, "sd card unavailable", Red);
                     for (int i = 0; i < s_FileCount && row < overlay::Rows - 2; i++) {
                         Fmt f; f.S("play ").S(s_Files[i]);
-                        Item(row++, 3 + i, f.b, Green);
+                        Item(row++, 4 + i, f.b, Green);
                     }
                     break;
                 }
@@ -272,7 +281,7 @@ namespace oot::menu {
                 }
             }
             overlay::Put(1, overlay::Rows - 2, s_Status, Gray);
-            overlay::Put(1, overlay::Rows - 1, "A select  B back  L+R+Down close", Gray);
+            overlay::Put(1, overlay::Rows - 1, "A ok  B back  L+R+ Down:menu Up:pause Right:step", Gray);
         }
 
     }
@@ -294,8 +303,11 @@ namespace oot::menu {
     void OnFrame() {
         u64 now = pad::LatestReal().buttons;
         static u64 s_ComboPrev;
+        static u64 s_ComboPrev2;
         bool combo = (now & OpenCombo) == OpenCombo && (s_ComboPrev & OpenCombo) != OpenCombo;
         s_ComboPrev = now;
+        if (!s_Open) control::CheckCombos(now, s_ComboPrev2);
+        s_ComboPrev2 = now;
         if (combo) { Toggle(); return; }
         if (!s_Open) {
             if (s_MoonJump && (now & pad::X)) game::Lift(0.15);

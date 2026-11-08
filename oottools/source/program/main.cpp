@@ -4,6 +4,7 @@
 #include "server.hpp"
 #include "menu.hpp"
 #include "overlay.hpp"
+#include "control.hpp"
 #include <atomic>
 
 extern "C" void* nvnBootstrapLoader(const char*);
@@ -35,6 +36,7 @@ namespace oot {
         server::OnFrame();
         overlay::BeforePresent(queue, window, index);
         s_RealPresent(queue, window, index);
+        control::AfterPresent();
     }
 
     void* GetProcAddressHook(void* device, const char* name) {

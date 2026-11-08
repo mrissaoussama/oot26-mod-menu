@@ -59,7 +59,7 @@ namespace oot::pad {
     void Nudge(u32 frames);
 
     /* Loads a script file from the SD card and plays it. */
-    s32 PlayFile(const char* path);
+    s32 PlayFile(const char* path, u32 delayFrames = 0);
 
     /* Button bits (nn::hid::NpadButton). */
     enum Button : u64 {

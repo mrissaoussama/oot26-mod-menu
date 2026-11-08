@@ -34,6 +34,16 @@ namespace oot::pad {
         bool s_LayoutLogged;
         std::atomic<bool> s_Blocked{false};
         std::atomic<u32> s_Nudge{0};
+        std::atomic<u32> s_StartDelay{0};
+
+        constexpr u64 ComboHold = (1 << 6) | (1 << 7);
+        constexpr u64 Dpad = (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15);
+
+        /* L+R+D-pad are tool combos: the game must not see them. */
+        bool ToolCombo(const State* s, int n) {
+            for (int i = 0; i < n; i++) if ((s[i].buttons & ComboHold) == ComboHold && (s[i].buttons & Dpad)) return true;
+            return false;
+        }
 
         /* Recording. */
         Entry s_Rec[MaxEntries];
@@ -140,11 +150,12 @@ namespace oot::pad {
                 for (int i = 0; i < keep; i++) s_LastReal[i] = states[i];
                 s_LastRealCount.store(keep);
                 CheckLayout(states, n);
+                bool combo = ToolCombo(states, n);
                 if (s_Nudge.load() && s_LayoutOk.load()) {
                     if (s_Blocked.load()) Neutral(states, n);
                     for (int i = 0; i < n; i++) { states[i].lx = 0; states[i].ly = 4000; }
                 }
-                else if (s_Blocked.load() && s_LayoutOk.load()) Neutral(states, n);
+                else if ((s_Blocked.load() || combo) && s_LayoutOk.load()) Neutral(states, n);
                 else if (s_State.load() == static_cast<u32>(TasState::Playing) && s_LayoutOk.load()) Override(states, n);
             }
             return n;
@@ -159,6 +170,7 @@ namespace oot::pad {
 
     void OnFrame() {
         if (u32 nf = s_Nudge.load()) s_Nudge.store(nf - 1);
+        if (u32 d = s_StartDelay.load()) { s_StartDelay.store(d - 1); if (d == 1) Play(); }
         if (s_Recording.load() && !s_RecPaused.load()) {
             State st = LatestReal();
             u32 f = ++s_RecFrame;
@@ -295,11 +307,14 @@ namespace oot::pad {
         return s_RecText;
     }
 
-    s32 PlayFile(const char* path) {
+    s32 PlayFile(const char* path, u32 delayFrames) {
         s64 n = sdfs::ReadAll(path, s_FileBuf, FileBufSize);
         if (n < 0) return -1;
         s32 count = LoadScript(s_FileBuf, static_cast<u64>(n));
-        if (count > 0) Play();
+        if (count > 0) {
+            if (delayFrames) s_StartDelay.store(delayFrames);
+            else Play();
+        }
         return count;
     }
 
