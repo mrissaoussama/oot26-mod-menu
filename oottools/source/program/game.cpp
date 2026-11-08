@@ -184,6 +184,13 @@ namespace oot::game {
         for (int i = 0; i < s_PhysCount; i++) {
             auto p = reinterpret_cast<double*>(s_Phys[i]);
             p[0] += d[0]; p[1] += d[1]; p[2] += d[2];
+            /* Velocity vectors after the position (vertical speed seen at +0x2C and +0x44). */
+            if (mem::Accessible(s_Phys[i] + 0x28, 0x28, Perm_Rw)) {
+                auto v = reinterpret_cast<float*>(s_Phys[i] + 0x28);
+                v[0] = v[1] = v[2] = 0;
+                auto w = reinterpret_cast<float*>(s_Phys[i] + 0x40);
+                w[0] = w[1] = w[2] = 0;
+            }
         }
         pad::Nudge(2);
         return true;

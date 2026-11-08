@@ -11,8 +11,6 @@ namespace oot::control {
         std::atomic<u32> s_Steps{0};
         u64 s_PrevButtons;
 
-        constexpr u64 PauseCombo = pad::L | pad::R | pad::Up;
-        constexpr u64 StepCombo = pad::L | pad::R | pad::Right;
 
         bool Edge(u64 now, u64 prev, u64 combo) { return (now & combo) == combo && (prev & combo) != combo; }
     }
@@ -31,8 +29,9 @@ namespace oot::control {
     }
 
     void CheckCombos(u64 now, u64 prev) {
-        if (Edge(now, prev, PauseCombo)) SetPaused(!s_Paused.load());
-        else if (Edge(now, prev, StepCombo)) Step(1);
+        u64 hold = pad::ComboHold();
+        if (Edge(now, prev, hold | pad::Up)) SetPaused(!s_Paused.load());
+        else if (Edge(now, prev, hold | pad::Right)) Step(1);
     }
 
     void AfterPresent() {

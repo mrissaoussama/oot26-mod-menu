@@ -47,6 +47,10 @@ namespace oot::pad {
     /* Input the game sees this frame: the TAS line while playing, otherwise the real input. */
     State Effective();
 
+    /* Buttons held for the tool combos (menu = hold+Down, pause = hold+Up, step = hold+Right). */
+    void SetComboHold(u64 mask);
+    u64 ComboHold();
+
     /* While blocked (menu open) the game sees neutral input. */
     void SetBlocked(bool blocked);
 

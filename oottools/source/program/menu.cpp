@@ -6,6 +6,8 @@
 #include "server.hpp"
 #include "log.hpp"
 #include "control.hpp"
+#include "settings.hpp"
+#include "watches.hpp"
 #include <cstring>
 
 namespace oot::menu {
@@ -14,7 +16,10 @@ namespace oot::menu {
 
         constexpr u32 White = 0xFFFFFFFF, Gray = 0xFFA0A0A0, Yellow = 0xFF40E0FF, Green = 0xFF60FF60, Red = 0xFF6060FF;
         constexpr u32 CursorBg = 0xF0704020;
-        constexpr u64 OpenCombo = pad::L | pad::R | pad::Down;
+        struct ComboChoice { u64 hold; const char* name; };
+        constexpr ComboChoice Combos[] = {{pad::L | pad::R, "L+R"}, {pad::ZL | pad::ZR, "ZL+ZR"}, {pad::Minus, "Minus"}};
+        int s_Combo;
+        u64 OpenCombo() { return Combos[s_Combo].hold | pad::Down; }
 
         enum class Page { Main, Link, Tas, Watches, Settings };
 
@@ -96,11 +101,67 @@ namespace oot::menu {
         int ItemCount() {
             switch (s_Page) {
                 case Page::Main: return 5;
-                case Page::Settings: return 1;
+                case Page::Settings: return 3;
                 case Page::Tas: return 4 + (s_FileCount > 0 ? s_FileCount : 0);
                 case Page::Link: return LinkItems;
                 default: return 0;
             }
+        }
+
+        void SaveSettings() {
+            settings::SetInt("hud", s_Hud);
+            settings::SetInt("combo", s_Combo);
+            settings::SetInt("retry", s_RetryMode);
+            settings::SetInt("repeat", s_RepeatChoice);
+            settings::SetInt("moonjump", s_MoonJump);
+            settings::SetInt("airjump", s_Air.airJump);
+            settings::SetInt("steer", s_Air.steer);
+            settings::SetFloat("air_launch", s_Air.launchSpeed);
+            settings::SetFloat("air_gravity", s_Air.gravityPerFrame);
+            settings::SetFloat("air_steer_speed", s_Air.steerSpeed);
+            for (int i = 0; i < Slots; i++) {
+                if (!s_SlotUsed[i]) continue;
+                char key[8] = {'p', 'o', 's', char('1' + i), 0};
+                char val[64];
+                int n = 0;
+                for (int k = 0; k < 3; k++) {
+                    if (k) val[n++] = ',';
+                    n += settings::FormatFloat(val + n, int(sizeof(val)) - n, s_Slots[i][k]);
+                }
+                val[n] = 0;
+                settings::Set(key, val);
+            }
+            settings::Save();
+        }
+
+        void LoadSettings() {
+            settings::Load();
+            s_Hud = settings::GetInt("hud", 0);
+            s_Combo = settings::GetInt("combo", 0);
+            if (s_Combo < 0 || s_Combo >= int(sizeof(Combos) / sizeof(Combos[0]))) s_Combo = 0;
+            pad::SetComboHold(Combos[s_Combo].hold);
+            s_RetryMode = settings::GetInt("retry", 0);
+            s_RepeatChoice = settings::GetInt("repeat", 0);
+            if (s_RepeatChoice < 0 || s_RepeatChoice >= int(sizeof(RepeatChoices) / sizeof(RepeatChoices[0]))) s_RepeatChoice = 0;
+            s_MoonJump = settings::GetInt("moonjump", 0);
+            s_Air.airJump = settings::GetInt("airjump", 0);
+            s_Air.steer = settings::GetInt("steer", 0);
+            s_Air.launchSpeed = settings::GetFloat("air_launch", 4.5f);
+            s_Air.gravityPerFrame = settings::GetFloat("air_gravity", 0.93f);
+            s_Air.steerSpeed = settings::GetFloat("air_steer_speed", 4.0f);
+            for (int i = 0; i < Slots; i++) {
+                char key[8] = {'p', 'o', 's', char('1' + i), 0};
+                const char* v = settings::Get(key);
+                if (!v) continue;
+                float f[3];
+                int k = 0;
+                for (; k < 3; k++) {
+                    if (!settings::ParseFloat(v, f[k])) break;
+                    if (*v == ',') v++;
+                }
+                if (k == 3) { memcpy(s_Slots[i], f, sizeof(f)); s_SlotUsed[i] = true; }
+            }
+            watches::Reload();
         }
 
         void Enter(Page p) {
@@ -146,6 +207,7 @@ namespace oot::menu {
                     } else if (s_Cursor == 3) {
                         s_RetryMode = !s_RetryMode;
                         SetStatus(s_RetryMode ? (s_SlotUsed[0] ? "retry mode on" : "retry mode on: save position 1 first") : "retry mode off");
+                        SaveSettings();
                     } else {
                         int i = s_Cursor - 4;
                         Fmt path; path.S(sdfs::TasDir).S("/").S(s_Files[i]);
@@ -166,8 +228,19 @@ namespace oot::menu {
                     }
                     break;
                 case Page::Settings:
-                    s_Hud = !s_Hud;
-                    SetStatus(s_Hud ? "HUD on" : "HUD off");
+                    if (s_Cursor == 0) {
+                        s_Hud = !s_Hud;
+                        SetStatus(s_Hud ? "HUD on" : "HUD off");
+                    } else if (s_Cursor == 1) {
+                        s_Combo = (s_Combo + 1) % int(sizeof(Combos) / sizeof(Combos[0]));
+                        pad::SetComboHold(Combos[s_Combo].hold);
+                        SetStatus("combo changed");
+                    } else {
+                        int n = watches::Reload();
+                        Fmt f; if (n < 0) f.S("watches.txt not found"); else f.S("loaded ").I(n).S(" watches");
+                        SetStatus(f.b);
+                    }
+                    SaveSettings();
                     break;
                 case Page::Link: {
                     if (s_Cursor <= LinkLoad2) {
@@ -177,6 +250,7 @@ namespace oot::menu {
                             if (li.valid) {
                                 memcpy(s_Slots[slot], li.pos, sizeof(li.pos));
                                 s_SlotUsed[slot] = true;
+                                SaveSettings();
                                 game::FindPhysics(false);
                                 SetStatus(game::PhysicsCount() ? "position saved" : "position saved (physics scan running)");
                             } else SetStatus("Link not found");
@@ -188,12 +262,15 @@ namespace oot::menu {
                     } else if (s_Cursor == LinkMoon) {
                         s_MoonJump = !s_MoonJump;
                         SetStatus(s_MoonJump ? "moon jump on: hold X" : "moon jump off");
+                        SaveSettings();
                     } else if (s_Cursor == LinkAirJump) {
                         s_Air.airJump = !s_Air.airJump;
                         SetStatus(s_Air.airJump ? "air jump on: press X in the air" : "air jump off");
+                        SaveSettings();
                     } else if (s_Cursor == LinkSteer) {
                         s_Air.steer = !s_Air.steer;
                         SetStatus(s_Air.steer ? "air steering on" : "air steering off");
+                        SaveSettings();
                     } else if (s_Cursor == LinkRescan) {
                         game::FindPhysics(true);
                         SetStatus("physics scan started");
@@ -227,8 +304,8 @@ namespace oot::menu {
             }
             if (s_Page == Page::Tas) {
                 int nChoices = sizeof(RepeatChoices) / sizeof(RepeatChoices[0]);
-                if (Pressed(now, pad::Right)) s_RepeatChoice = (s_RepeatChoice + 1) % nChoices;
-                if (Pressed(now, pad::Left)) s_RepeatChoice = (s_RepeatChoice + nChoices - 1) % nChoices;
+                if (Pressed(now, pad::Right)) { s_RepeatChoice = (s_RepeatChoice + 1) % nChoices; SaveSettings(); }
+                if (Pressed(now, pad::Left)) { s_RepeatChoice = (s_RepeatChoice + nChoices - 1) % nChoices; SaveSettings(); }
             }
             if (Pressed(now, pad::A)) Activate();
             else if (Pressed(now, pad::B)) Back();
@@ -312,6 +389,11 @@ namespace oot::menu {
                 case Page::Settings:
                     overlay::Put(1, row++, "Settings", Yellow);
                     Item(row++, 0, s_Hud ? "Input HUD: ON (shown while the menu is closed)" : "Input HUD: off", s_Hud ? Green : White);
+                    {
+                        Fmt c; c.S("Combo hold: ").S(Combos[s_Combo].name).S("  (A to change)");
+                        Item(row++, 1, c.b);
+                    }
+                    Item(row++, 2, "Reload sd:/oottools/watches.txt");
                     break;
                 case Page::Watches: {
                     overlay::Put(1, row++, "Watches", Yellow);
@@ -322,11 +404,17 @@ namespace oot::menu {
                     Fmt t; t.S("polls ").I(pad::GetPollCount()); overlay::Put(2, row++, t.b, Gray);
                     Fmt sv; sv.S("server port ").I(server::Port()).S(server::HasClient() ? "  client connected" : "  no client");
                     overlay::Put(2, row++, sv.b, Gray);
+                    for (int i = 0; i < watches::Count() && row < overlay::Rows - 2; i++) {
+                        char line[64];
+                        watches::Format(i, line, sizeof(line));
+                        overlay::Put(2, row++, line);
+                    }
                     break;
                 }
             }
             overlay::Put(1, overlay::Rows - 2, s_Status, Gray);
-            overlay::Put(1, overlay::Rows - 1, "A ok  B back  L+R+ Down:menu Up:pause Right:step", Gray);
+            Fmt foot; foot.S("A ok B back  ").S(Combos[s_Combo].name).S("+Dn menu Up pause Rt step");
+            overlay::Put(1, overlay::Rows - 1, foot.b, Gray);
         }
 
     }
@@ -350,6 +438,7 @@ namespace oot::menu {
 
     void Toggle() {
         s_Open = !s_Open;
+        if (s_Open && !settings::Loaded()) LoadSettings();
         pad::SetBlocked(s_Open);
         if (s_Open) pad::RecordPause(true);
         else if (s_PendingRecord) { s_PendingRecord = false; pad::RecordStart(); }
@@ -371,7 +460,7 @@ namespace oot::menu {
         u64 now = pad::LatestReal().buttons;
         static u64 s_ComboPrev;
         static u64 s_ComboPrev2;
-        bool combo = (now & OpenCombo) == OpenCombo && (s_ComboPrev & OpenCombo) != OpenCombo;
+        bool combo = (now & OpenCombo()) == OpenCombo() && (s_ComboPrev & OpenCombo()) != OpenCombo();
         s_ComboPrev = now;
         if (!s_Open) control::CheckCombos(now, s_ComboPrev2);
         s_ComboPrev2 = now;

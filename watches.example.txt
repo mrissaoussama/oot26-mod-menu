@@ -1,0 +1,7 @@
+# name type expression    (types: u8 u16 u32 s32 u64 hex f32 f64; [x] reads a pointer; main = game base)
+disp_x f32 [[main+0x4C7E740]]+0x29C
+disp_y f32 [[main+0x4C7E740]]+0x2A0
+disp_z f32 [[main+0x4C7E740]]+0x2A4
+link_obj hex [[main+0x4E371D0]+0x480]
+link_vy f32 [[main+0x4E371D0]+0x480]+0x38C
+link_state u8 [[main+0x4E371D0]+0x480]+0x4AA

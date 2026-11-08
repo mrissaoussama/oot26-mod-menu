@@ -36,12 +36,13 @@ namespace oot::pad {
         std::atomic<u32> s_Nudge{0};
         std::atomic<u32> s_StartDelay{0};
 
-        constexpr u64 ComboHold = (1 << 6) | (1 << 7);
+        std::atomic<u64> s_ComboHold{(1 << 6) | (1 << 7)};
         constexpr u64 Dpad = (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15);
 
         /* L+R+D-pad are tool combos: the game must not see them. */
         bool ToolCombo(const State* s, int n) {
-            for (int i = 0; i < n; i++) if ((s[i].buttons & ComboHold) == ComboHold && (s[i].buttons & Dpad)) return true;
+            u64 hold = s_ComboHold.load();
+            for (int i = 0; i < n; i++) if ((s[i].buttons & hold) == hold && (s[i].buttons & Dpad)) return true;
             return false;
         }
 
@@ -165,6 +166,9 @@ namespace oot::pad {
     void InstallHooks() {
         FullKeyHook::InstallAtFuncPtr(static_cast<int (*)(nn::hid::NpadFullKeyState*, int, const unsigned int&)>(nn::hid::GetNpadStates));
     }
+
+    void SetComboHold(u64 mask) { s_ComboHold.store(mask); }
+    u64 ComboHold() { return s_ComboHold.load(); }
 
     bool StartPending() { return s_StartDelay.load() != 0; }
 
