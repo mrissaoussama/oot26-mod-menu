@@ -2,6 +2,8 @@
 #include "log.hpp"
 #include "pad.hpp"
 #include "server.hpp"
+#include "menu.hpp"
+#include "overlay.hpp"
 #include <atomic>
 
 extern "C" void* nvnBootstrapLoader(const char*);
@@ -29,12 +31,15 @@ namespace oot {
     void PresentHook(void* queue, void* window, int index) {
         s_Frames.fetch_add(1);
         pad::OnFrame();
+        menu::OnFrame();
         server::OnFrame();
+        overlay::BeforePresent(queue, window, index);
         s_RealPresent(queue, window, index);
     }
 
     void* GetProcAddressHook(void* device, const char* name) {
         void* real = s_RealGetProcAddress(device, name);
+        overlay::NoteDevice(device);
         if (!name || !real) return real;
         if (StrEq(name, "nvnQueuePresentTexture")) {
             s_RealPresent = reinterpret_cast<PresentFn>(real);
@@ -42,7 +47,7 @@ namespace oot {
             return reinterpret_cast<void*>(PresentHook);
         }
         if (StrEq(name, "nvnDeviceGetProcAddress")) return reinterpret_cast<void*>(GetProcAddressHook);
-        return real;
+        return overlay::InterceptProc(name, real);
     }
 
     u64 GetFrame() { return s_Frames.load(); }
@@ -54,6 +59,7 @@ HOOK_DEFINE_TRAMPOLINE(BootstrapHook) {
         void* real = Orig(name);
         if (name && real && oot::StrEq(name, "nvnDeviceGetProcAddress")) {
             oot::s_RealGetProcAddress = reinterpret_cast<oot::GetProcAddressFn>(real);
+            oot::overlay::SetGetProcAddress(oot::s_RealGetProcAddress);
             return reinterpret_cast<void*>(oot::GetProcAddressHook);
         }
         return real;

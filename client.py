@@ -7,13 +7,18 @@ Usage:
   python client.py readm 0x4C7E740 8         (offset into main)
   python client.py tas path/to/script.txt    (load and play)
   python client.py stop
+  python client.py link | overlay | menu
+  python client.py play sd:/oottools/tas/rec1.txt
+  python client.py rec out.txt               (record real input until Enter)
 """
 import socket
 import struct
 import sys
 
 PORT = 7331
-CMD = {'ping': 1, 'read': 2, 'write': 3, 'status': 4, 'tas_load': 5, 'tas_play': 6, 'tas_stop': 7, 'pad': 8}
+CMD = {'ping': 1, 'read': 2, 'write': 3, 'status': 4, 'tas_load': 5, 'tas_play': 6, 'tas_stop': 7, 'pad': 8,
+       'batch': 9, 'scan': 10, 'rec_start': 11, 'rec_stop': 12, 'play_file': 13, 'menu': 14, 'overlay': 15, 'link': 16}
+SCAN_KINDS = {'u32': 0, 'u64': 1, 'f32': 2, 'f64': 3}
 RESULT = {0: 'ok', 1: 'bad command', 2: 'bad args', 3: 'bad address'}
 TAS_STATES = {0: 'idle', 1: 'loaded', 2: 'playing'}
 
@@ -75,6 +80,54 @@ class Game:
     def tas_stop(self):
         self.call('tas_stop')
 
+    def batch(self, items):
+        """items: list of (addr, size). Returns a list of bytes or None per item."""
+        payload = struct.pack('<I', len(items)) + b''.join(struct.pack('<QI', a, n) for a, n in items)
+        b = self.call('batch', payload)
+        out, i = [], 0
+        for _, n in items:
+            ok = b[i]; i += 1
+            out.append(b[i:i + n] if ok else None)
+            if ok:
+                i += n
+        return out
+
+    def scan(self, kind, lo, hi, align=None, max_results=0x2000, start=0, end=0):
+        """Finds values in [lo, hi] (heap by default). kind: u32/u64/f32/f64."""
+        k = SCAN_KINDS[kind]
+        if kind == 'f32':
+            lo, hi = (struct.unpack('<I', struct.pack('<f', v))[0] for v in (lo, hi))
+        elif kind == 'f64':
+            lo, hi = (struct.unpack('<Q', struct.pack('<d', v))[0] for v in (lo, hi))
+        align = align or (8 if kind in ('u64', 'f64') else 4)
+        b = self.call('scan', struct.pack('<BBHIQQQQ', k, align, 0, max_results, lo, hi, start, end))
+        return list(struct.unpack('<%dQ' % (len(b) // 8), b))
+
+    def rec_start(self):
+        self.call('rec_start')
+
+    def rec_stop(self):
+        return self.call('rec_stop').decode()
+
+    def play_file(self, path):
+        return struct.unpack('<i', self.call('play_file', path.encode()))[0]
+
+    def menu(self):
+        self.call('menu')
+
+    def overlay(self):
+        v = struct.unpack('<8I', self.call('overlay'))
+        return dict(zip(('state', 'fail_step', 'textures', 'format', 'width', 'height', 'scale', 'presents'), v))
+
+    def link(self):
+        b = self.call('link')
+        valid, obj = struct.unpack_from('<?7xQ', b, 0)
+        pos = struct.unpack_from('<3f', b, 16)
+        vel = struct.unpack_from('<3f', b, 28)
+        state = b[40]
+        disp = struct.unpack_from('<3f', b, 44)
+        return {'valid': valid, 'obj': obj, 'pos': pos, 'vel': vel, 'state': state, 'display': disp}
+
     def pad(self):
         b = self.call('pad')
         return [struct.unpack_from('<qQ4i2I', b, i) for i in range(0, len(b), 0x28)]
@@ -106,6 +159,20 @@ def main(argv):
         print('playing')
     elif cmd == 'stop':
         g.tas_stop()
+    elif cmd == 'link':
+        print(g.link())
+    elif cmd == 'overlay':
+        print(g.overlay())
+    elif cmd == 'menu':
+        g.menu()
+    elif cmd == 'play':
+        print('lines', g.play_file(argv[2]))
+    elif cmd == 'rec':
+        g.rec_start()
+        input('recording, press Enter to stop ')
+        text = g.rec_stop()
+        open(argv[2], 'w', newline='\n').write(text)
+        print('saved', argv[2], len(text.splitlines()), 'lines')
     else:
         print(__doc__)
     g.close()

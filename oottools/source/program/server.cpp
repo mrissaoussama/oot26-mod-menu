@@ -1,6 +1,10 @@
 #include "server.hpp"
 #include "pad.hpp"
 #include "log.hpp"
+#include "mem.hpp"
+#include "menu.hpp"
+#include "overlay.hpp"
+#include "game.hpp"
 #include <cstring>
 
 /* nn::socket C API (exported by sdk, already initialized by the game). */
@@ -30,7 +34,8 @@ namespace oot::server {
         constexpr u64 TxSize = 0x10100;
         constexpr u32 MaxRead = 0x10000;
 
-        enum Cmd : u8 { Ping = 1, Read = 2, Write = 3, Status = 4, TasLoad = 5, TasPlay = 6, TasStop = 7, Pad = 8 };
+        enum Cmd : u8 { Ping = 1, Read = 2, Write = 3, Status = 4, TasLoad = 5, TasPlay = 6, TasStop = 7, Pad = 8,
+                       Batch = 9, Scan = 10, RecStart = 11, RecStop = 12, PlayFile = 13, Menu = 14, OverlayInfo = 15, Link = 16 };
         enum Result : u8 { Ok = 0, BadCommand = 1, BadArgs = 2, BadAddress = 3 };
 
         s32 s_Listen = -1;
@@ -39,6 +44,9 @@ namespace oot::server {
         u8 s_Rx[RxSize];
         u64 s_RxUsed;
         u8 s_Tx[TxSize];
+        u8 s_Batch[0x10000];
+        constexpr u32 MaxScan = 0x2000;
+        u64 s_ScanOut[MaxScan];
 
         u16 Htons(u16 v) { return static_cast<u16>((v >> 8) | (v << 8)); }
 
@@ -108,21 +116,7 @@ namespace oot::server {
             if (!SendAll(s_Tx, size + 5)) CloseClient();
         }
 
-        /* True if every byte of [addr, addr+size) is mapped with the given permission bits. */
-        bool Accessible(u64 addr, u64 size, u32 perm) {
-            if (!size || addr + size < addr) return false;
-            u64 end = addr + size;
-            while (addr < end) {
-                MemoryInfo info{};
-                u32 page = 0;
-                if (R_FAILED(svcQueryMemory(&info, &page, addr))) return false;
-                if (info.type == 0 || (info.perm & perm) != perm) return false;
-                u64 next = info.addr + info.size;
-                if (next <= addr) return false;
-                addr = next;
-            }
-            return true;
-        }
+        using mem::Accessible;
 
         template<typename T>
         T Get(const u8* p) { T v; memcpy(&v, p, sizeof(T)); return v; }
@@ -179,6 +173,92 @@ namespace oot::server {
                     int n = 0;
                     pad::CopyLastReal(states, 16, &n);
                     return Reply(Ok, states, n * sizeof(pad::State));
+                }
+                case Batch: {
+                    /* u32 count, then count x (u64 addr, u32 size); reply: per item u8 ok + data when ok. */
+                    if (size < 4) return Reply(BadArgs);
+                    u32 count = Get<u32>(p);
+                    if (size != 4 + count * 12ull) return Reply(BadArgs);
+                    u64 out = 0;
+                    for (u32 i = 0; i < count; i++) {
+                        u64 addr = Get<u64>(p + 4 + i * 12);
+                        u32 n = Get<u32>(p + 12 + i * 12);
+                        if (out + 1 + n > sizeof(s_Batch)) return Reply(BadArgs);
+                        bool ok = Accessible(addr, n, Perm_R);
+                        s_Batch[out++] = ok;
+                        if (ok) { memcpy(s_Batch + out, reinterpret_cast<const void*>(addr), n); out += n; }
+                    }
+                    return Reply(Ok, s_Batch, static_cast<u32>(out));
+                }
+                case Scan: {
+                    /* u8 kind (0 u32, 1 u64, 2 f32, 3 f64), u8 align, u16 pad, u32 max, u64 lo, u64 hi, u64 start, u64 end.
+                       start = end = 0 scans the heap. Runs inside one frame. */
+                    if (size != 40) return Reply(BadArgs);
+                    u8 kind = p[0];
+                    u64 align = p[1] ? p[1] : 4;
+                    u32 max = Get<u32>(p + 4);
+                    u64 lo = Get<u64>(p + 8), hi = Get<u64>(p + 16), start = Get<u64>(p + 24), end = Get<u64>(p + 32);
+                    if (!start && !end) { start = exl::util::mem_layout::s_Heap.m_Start; end = exl::util::mem_layout::s_Heap.GetEnd(); }
+                    if (kind > 3) return Reply(BadArgs);
+                    if (max > MaxScan) max = MaxScan;
+                    float flo = 0, fhi = 0;
+                    double dlo = 0, dhi = 0;
+                    { u32 a = u32(lo), b = u32(hi); memcpy(&flo, &a, 4); memcpy(&fhi, &b, 4); }
+                    memcpy(&dlo, &lo, 8);
+                    memcpy(&dhi, &hi, 8);
+                    u32 found = 0;
+                    u64 addr = start;
+                    while (addr < end && found < max) {
+                        MemoryInfo info{};
+                        u32 page = 0;
+                        if (R_FAILED(svcQueryMemory(&info, &page, addr))) break;
+                        u64 regionEnd = info.addr + info.size;
+                        if (regionEnd <= addr) break;
+                        if (info.type != 0 && (info.perm & Perm_Rw) == Perm_Rw) {
+                            u64 rs = (addr + align - 1) & ~(align - 1);
+                            u64 re = regionEnd < end ? regionEnd : end;
+                            for (u64 a = rs; a + (kind & 1 ? 8 : 4) <= re && found < max; a += align) {
+                                bool hit;
+                                switch (kind) {
+                                    case 0: { u32 v = *reinterpret_cast<const u32*>(a); hit = v >= lo && v <= hi; break; }
+                                    case 1: { u64 v = *reinterpret_cast<const u64*>(a); hit = v >= lo && v <= hi; break; }
+                                    case 2: { float v = *reinterpret_cast<const float*>(a); hit = v >= flo && v <= fhi; break; }
+                                    default: { double v = *reinterpret_cast<const double*>(a); hit = v >= dlo && v <= dhi; break; }
+                                }
+                                if (hit) s_ScanOut[found++] = a;
+                            }
+                        }
+                        addr = regionEnd;
+                    }
+                    return Reply(Ok, s_ScanOut, found * 8);
+                }
+                case RecStart: pad::RecordStart(); return Reply(Ok);
+                case RecStop: {
+                    u64 n = 0;
+                    const char* text = pad::RecordStop(&n);
+                    u32 len = static_cast<u32>(n) + 1;
+                    u8 hdr[5];
+                    memcpy(hdr, &len, 4);
+                    hdr[4] = Ok;
+                    if (!SendAll(hdr, 5) || !SendAll(text, n)) CloseClient();
+                    return;
+                }
+                case PlayFile: {
+                    char path[256];
+                    if (size == 0 || size >= sizeof(path)) return Reply(BadArgs);
+                    memcpy(path, p, size);
+                    path[size] = 0;
+                    s32 n = pad::PlayFile(path);
+                    return Reply(Ok, &n, sizeof(n));
+                }
+                case Menu: menu::Toggle(); return Reply(Ok);
+                case OverlayInfo: {
+                    auto info = overlay::GetInfo();
+                    return Reply(Ok, &info, sizeof(info));
+                }
+                case Link: {
+                    auto li = game::ReadLink();
+                    return Reply(Ok, &li, sizeof(li));
                 }
                 default: return Reply(BadCommand);
             }

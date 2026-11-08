@@ -41,4 +41,27 @@ namespace oot::pad {
     bool LayoutConfirmed();
     void CopyLastReal(State* out, int max, int* count);
 
+    /* Latest real input of player 1 (before any override). */
+    State LatestReal();
+
+    /* While blocked (menu open) the game sees neutral input. */
+    void SetBlocked(bool blocked);
+
+    /* Records the real input once per frame. Stop returns the script text (valid until the next record). */
+    void RecordStart();
+    const char* RecordStop(u64* size);
+    bool Recording();
+    /* Paused frames are not counted (menu open). */
+    void RecordPause(bool paused);
+    u32 RecordFrames();
+
+    /* Loads a script file from the SD card and plays it. */
+    s32 PlayFile(const char* path);
+
+    /* Button bits (nn::hid::NpadButton). */
+    enum Button : u64 {
+        A = 1 << 0, B = 1 << 1, X = 1 << 2, Y = 1 << 3, L = 1 << 6, R = 1 << 7, ZL = 1 << 8, ZR = 1 << 9,
+        Plus = 1 << 10, Minus = 1 << 11, Left = 1 << 12, Up = 1 << 13, Right = 1 << 14, Down = 1 << 15,
+    };
+
 }

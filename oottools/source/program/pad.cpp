@@ -1,5 +1,6 @@
 #include "pad.hpp"
 #include "log.hpp"
+#include "sdfs.hpp"
 #include <atomic>
 
 namespace nn::hid {
@@ -31,6 +32,18 @@ namespace oot::pad {
         std::atomic<u64> s_Polls{0};
         std::atomic<bool> s_LayoutOk{false};
         bool s_LayoutLogged;
+        std::atomic<bool> s_Blocked{false};
+
+        /* Recording. */
+        Entry s_Rec[MaxEntries];
+        u32 s_RecCount;
+        u32 s_RecFrame;
+        std::atomic<bool> s_Recording{false};
+        std::atomic<bool> s_RecPaused{false};
+        constexpr u64 RecTextSize = 4 << 20;
+        char s_RecText[RecTextSize];
+        constexpr u64 FileBufSize = 4 << 20;
+        char s_FileBuf[FileBufSize];
 
         struct KeyName { const char* name; u32 bit; };
         constexpr KeyName Keys[] = {
@@ -80,6 +93,13 @@ namespace oot::pad {
             }
         }
 
+        void Neutral(State* s, int n) {
+            for (int i = 0; i < n; i++) {
+                s[i].buttons = 0;
+                s[i].lx = s[i].ly = s[i].rx = s[i].ry = 0;
+            }
+        }
+
         void SetCurrent(const Entry& e) {
             u32 next = s_CurrentIndex.load() ^ 1;
             s_Current[next] = e;
@@ -119,7 +139,8 @@ namespace oot::pad {
                 for (int i = 0; i < keep; i++) s_LastReal[i] = states[i];
                 s_LastRealCount.store(keep);
                 CheckLayout(states, n);
-                if (s_State.load() == static_cast<u32>(TasState::Playing) && s_LayoutOk.load()) Override(states, n);
+                if (s_Blocked.load() && s_LayoutOk.load()) Neutral(states, n);
+                else if (s_State.load() == static_cast<u32>(TasState::Playing) && s_LayoutOk.load()) Override(states, n);
             }
             return n;
         }
@@ -130,6 +151,13 @@ namespace oot::pad {
     }
 
     void OnFrame() {
+        if (s_Recording.load() && !s_RecPaused.load()) {
+            State st = LatestReal();
+            u32 f = ++s_RecFrame;
+            u32 buttons = static_cast<u32>(st.buttons & 0x0300FFFF);
+            if ((buttons || st.lx || st.ly || st.rx || st.ry) && s_RecCount < MaxEntries)
+                s_Rec[s_RecCount++] = Entry{f, buttons, st.lx, st.ly, st.rx, st.ry};
+        }
         if (s_State.load() != static_cast<u32>(TasState::Playing)) return;
         u32 f = s_Frame.load() + 1;
         if (f > s_LastFrame) { Stop(); return; }
@@ -211,6 +239,61 @@ namespace oot::pad {
     u32 GetTasLength() { return s_LastFrame; }
     u64 GetPollCount() { return s_Polls.load(); }
     bool LayoutConfirmed() { return s_LayoutOk.load(); }
+
+    State LatestReal() {
+        State best{};
+        int n = s_LastRealCount.load();
+        for (int i = 0; i < n; i++) if (i == 0 || s_LastReal[i].sampling > best.sampling) best = s_LastReal[i];
+        return best;
+    }
+
+    void SetBlocked(bool blocked) { s_Blocked.store(blocked); }
+
+    void RecordStart() {
+        s_RecCount = 0;
+        s_RecFrame = 0;
+        s_RecPaused.store(false);
+        s_Recording.store(true);
+        Line l; l << "[oottools] recording";
+    }
+
+    bool Recording() { return s_Recording.load(); }
+    void RecordPause(bool paused) { s_RecPaused.store(paused); }
+    u32 RecordFrames() { return s_RecFrame; }
+
+    const char* RecordStop(u64* size) {
+        s_Recording.store(false);
+        u64 n = 0;
+        auto put = [&](const char* t) { while (*t && n < RecTextSize - 1) s_RecText[n++] = *t++; };
+        auto num = [&](s64 v) {
+            char d[24]; int k = 0; bool neg = v < 0; u64 u = neg ? -v : v;
+            do { d[k++] = '0' + u % 10; u /= 10; } while (u);
+            if (neg) put("-");
+            while (k && n < RecTextSize - 1) s_RecText[n++] = d[--k];
+        };
+        for (u32 i = 0; i < s_RecCount && n < RecTextSize - 128; i++) {
+            const Entry& e = s_Rec[i];
+            num(e.frame); put(" ");
+            bool any = false;
+            for (auto& k : Keys) if (e.buttons & (1u << k.bit)) { if (any) put(";"); put(k.name); any = true; }
+            if (!any) put("NONE");
+            put(" "); num(e.lx); put(";"); num(e.ly); put(" "); num(e.rx); put(";"); num(e.ry); put("\n");
+        }
+        /* End marker so the script keeps the full length. */
+        num(s_RecFrame); put(" NONE 0;0 0;0\n");
+        s_RecText[n] = 0;
+        *size = n;
+        Line l; l << "[oottools] recorded frames="; l.Dec(s_RecFrame) << " lines="; l.Dec(s_RecCount);
+        return s_RecText;
+    }
+
+    s32 PlayFile(const char* path) {
+        s64 n = sdfs::ReadAll(path, s_FileBuf, FileBufSize);
+        if (n < 0) return -1;
+        s32 count = LoadScript(s_FileBuf, static_cast<u64>(n));
+        if (count > 0) Play();
+        return count;
+    }
 
     void CopyLastReal(State* out, int max, int* count) {
         int n = s_LastRealCount.load();
