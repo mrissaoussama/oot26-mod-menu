@@ -8,6 +8,7 @@ namespace oot::menu {
     void OnFrame();
 
     void Toggle();
+    void DrawHud();
     bool IsOpen();
 
     /* Air control settings (also changed from the Link page). */

@@ -166,6 +166,8 @@ namespace oot::pad {
         FullKeyHook::InstallAtFuncPtr(static_cast<int (*)(nn::hid::NpadFullKeyState*, int, const unsigned int&)>(nn::hid::GetNpadStates));
     }
 
+    bool StartPending() { return s_StartDelay.load() != 0; }
+
     void Nudge(u32 frames) { s_Nudge.store(frames + 1); }
 
     void OnFrame() {

@@ -16,7 +16,7 @@ namespace oot::menu {
         constexpr u32 CursorBg = 0xF0704020;
         constexpr u64 OpenCombo = pad::L | pad::R | pad::Down;
 
-        enum class Page { Main, Link, Tas, Watches };
+        enum class Page { Main, Link, Tas, Watches, Settings };
 
         bool s_Open;
         bool s_PendingRecord;
@@ -24,6 +24,12 @@ namespace oot::menu {
         game::AirSettings s_Air{false, false, 4.5f, 0.93f, 4.0f};
         u64 s_AirPrev;
         bool s_RetryMode;
+        constexpr int RepeatChoices[] = {1, 3, 5, 10, 0}; /* 0 = until stopped */
+        int s_RepeatChoice;
+        int s_RepeatsLeft;
+        bool s_WasPlaying;
+        char s_LastFile[96];
+        bool s_Hud;
 
         constexpr int Slots = 3;
         float s_Slots[Slots][3];
@@ -89,7 +95,8 @@ namespace oot::menu {
 
         int ItemCount() {
             switch (s_Page) {
-                case Page::Main: return 4;
+                case Page::Main: return 5;
+                case Page::Settings: return 1;
                 case Page::Tas: return 4 + (s_FileCount > 0 ? s_FileCount : 0);
                 case Page::Link: return LinkItems;
                 default: return 0;
@@ -123,6 +130,7 @@ namespace oot::menu {
                     if (s_Cursor == 0) Enter(Page::Link);
                     else if (s_Cursor == 1) Enter(Page::Tas);
                     else if (s_Cursor == 2) Enter(Page::Watches);
+                    else if (s_Cursor == 3) Enter(Page::Settings);
                     else Toggle();
                     break;
                 case Page::Tas:
@@ -144,11 +152,22 @@ namespace oot::menu {
                         u32 delay = 0;
                         if (s_RetryMode && s_SlotUsed[0] && game::Teleport(s_Slots[0])) delay = 4;
                         s32 n = pad::PlayFile(path.b, delay);
+                        if (n > 0) {
+                            int k = 0;
+                            for (; path.b[k] && k < 95; k++) s_LastFile[k] = path.b[k];
+                            s_LastFile[k] = 0;
+                            int choice = RepeatChoices[s_RepeatChoice];
+                            s_RepeatsLeft = s_RetryMode ? (choice ? choice - 1 : -1) : 0;
+                        }
                         Fmt s;
                         if (n > 0) { s.S("playing ").S(s_Files[i]); Toggle(); }
                         else s.S("load failed: ").S(s_Files[i]);
                         SetStatus(s.b);
                     }
+                    break;
+                case Page::Settings:
+                    s_Hud = !s_Hud;
+                    SetStatus(s_Hud ? "HUD on" : "HUD off");
                     break;
                 case Page::Link: {
                     if (s_Cursor <= LinkLoad2) {
@@ -206,6 +225,11 @@ namespace oot::menu {
                 if (up) s_Cursor = (s_Cursor + count - 1) % count;
                 if (down) s_Cursor = (s_Cursor + 1) % count;
             }
+            if (s_Page == Page::Tas) {
+                int nChoices = sizeof(RepeatChoices) / sizeof(RepeatChoices[0]);
+                if (Pressed(now, pad::Right)) s_RepeatChoice = (s_RepeatChoice + 1) % nChoices;
+                if (Pressed(now, pad::Left)) s_RepeatChoice = (s_RepeatChoice + nChoices - 1) % nChoices;
+            }
             if (Pressed(now, pad::A)) Activate();
             else if (Pressed(now, pad::B)) Back();
             s_Prev = now;
@@ -239,7 +263,8 @@ namespace oot::menu {
                     Item(row++, 0, "Link");
                     Item(row++, 1, "TAS");
                     Item(row++, 2, "Watches");
-                    Item(row++, 3, "Close");
+                    Item(row++, 3, "Settings");
+                    Item(row++, 4, "Close");
                     break;
                 case Page::Link: {
                     overlay::Put(1, row++, "Link", Yellow);
@@ -271,6 +296,12 @@ namespace oot::menu {
                     Item(row++, 1, "Stop playback");
                     Item(row++, 2, "Refresh list");
                     Item(row++, 3, s_RetryMode ? "Retry mode: ON (load position 1, then play)" : "Retry mode: off", s_RetryMode ? Green : White);
+                    {
+                        Fmt rp; rp.S("  repeats (Left/Right): ");
+                        if (RepeatChoices[s_RepeatChoice]) rp.I(RepeatChoices[s_RepeatChoice]); else rp.S("until stopped");
+                        if (s_RepeatsLeft) { rp.S("  left "); if (s_RepeatsLeft < 0) rp.S("inf"); else rp.I(s_RepeatsLeft); }
+                        overlay::Put(2, row++, rp.b, Gray);
+                    }
                     if (s_FileCount < 0) overlay::Put(2, row++, "sd card unavailable", Red);
                     for (int i = 0; i < s_FileCount && row < overlay::Rows - 2; i++) {
                         Fmt f; f.S("play ").S(s_Files[i]);
@@ -278,6 +309,10 @@ namespace oot::menu {
                     }
                     break;
                 }
+                case Page::Settings:
+                    overlay::Put(1, row++, "Settings", Yellow);
+                    Item(row++, 0, s_Hud ? "Input HUD: ON (shown while the menu is closed)" : "Input HUD: off", s_Hud ? Green : White);
+                    break;
                 case Page::Watches: {
                     overlay::Put(1, row++, "Watches", Yellow);
                     DrawLink(row);
@@ -294,6 +329,23 @@ namespace oot::menu {
             overlay::Put(1, overlay::Rows - 1, "A ok  B back  L+R+ Down:menu Up:pause Right:step", Gray);
         }
 
+    }
+
+    void DrawHud() {
+        overlay::Clear();
+        auto e = pad::Effective();
+        Fmt a;
+        const char* names[] = {"A", "B", "X", "Y", "LS", "RS", "L", "R", "ZL", "ZR", "+", "-", "<", "^", ">", "v"};
+        for (int i = 0; i < 16; i++) if (e.buttons & (1ull << i)) a.S(names[i]).S(" ");
+        a.S(" L ").I(e.lx / 328).S(",").I(e.ly / 328).S("  f ").I(GetFrame());
+        if (pad::GetTasState() == pad::TasState::Playing) a.S("  TAS ").I(pad::GetTasFrame());
+        if (control::Paused()) a.S("  PAUSED");
+        overlay::Put(0, 0, a.b, Yellow);
+        auto li = game::ReadLink();
+        if (li.valid) {
+            Fmt b; b.S("pos ").F(li.pos[0], 2).S(" ").F(li.pos[1], 2).S(" ").F(li.pos[2], 2).S("  vy ").F(li.vel[1], 2).S((li.stateBits & 0x40) ? " air" : " gnd");
+            overlay::Put(0, 1, b.b);
+        }
     }
 
     void Toggle() {
@@ -325,6 +377,15 @@ namespace oot::menu {
         s_ComboPrev2 = now;
         if (combo) { Toggle(); return; }
         if (!s_Open) {
+            bool playing = pad::GetTasState() == pad::TasState::Playing;
+            if (s_WasPlaying && !playing && s_RepeatsLeft && s_LastFile[0]) {
+                if (s_RepeatsLeft > 0) s_RepeatsLeft--;
+                u32 delay = (s_SlotUsed[0] && game::Teleport(s_Slots[0])) ? 4 : 1;
+                if (pad::PlayFile(s_LastFile, delay) <= 0) s_RepeatsLeft = 0;
+            }
+            s_WasPlaying = playing || pad::StartPending();
+            overlay::ShowHud(s_Hud);
+            if (s_Hud) DrawHud();
             auto eff = pad::Effective();
             game::MoonJump(s_MoonJump && (eff.buttons & pad::X), 6.0);
             game::AirControl(s_Air, eff.buttons, s_AirPrev, eff.lx, eff.ly);

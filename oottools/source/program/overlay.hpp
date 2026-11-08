@@ -17,6 +17,10 @@ namespace oot::overlay {
 
     /* Canvas (character cells). Changes are drawn on the next present. */
     void Show(bool visible);
+    /* HUD: only the top HudRows rows are copied, shown while the menu is closed. */
+    constexpr int HudRows = 2;
+    void ShowHud(bool visible);
+    bool HudVisible();
     bool Visible();
     void Clear();
     void Put(int col, int row, const char* text, u32 color = 0xFFFFFFFF);

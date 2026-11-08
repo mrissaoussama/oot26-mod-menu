@@ -57,6 +57,7 @@ namespace oot::overlay {
         std::atomic<u32> s_TexturesGeneration{0};
         u32 s_RecordedGeneration = ~0u;
         CommandHandle s_Handles[MaxTextures];
+        CommandHandle s_HudHandles[MaxTextures];
 
         std::atomic<u32> s_State{0};
         u32 s_FailStep;
@@ -69,6 +70,7 @@ namespace oot::overlay {
         u32 s_Colors[Rows][Cols];
         u32 s_RowBg[Rows];
         std::atomic<bool> s_Visible{false};
+        std::atomic<bool> s_Hud{false};
         std::atomic<bool> s_Dirty{true};
 
         constexpr u32 Background = 0xE0181410;
@@ -154,11 +156,17 @@ namespace oot::overlay {
             int x = 24 * s_Scale, y = 24 * s_Scale;
             if (x + w > static_cast<int>(s_Width)) w = s_Width - x;
             if (y + h > static_cast<int>(s_Height)) h = s_Height - y;
+            int hudH = HudRows * font::Height * s_Scale;
+            if (hudH > h) hudH = h;
             for (int i = 0; i < n; i++) {
                 CopyRegion r{x, y, 0, w, h, 1};
                 CmdBeginRecording(&s_Cmd);
                 CmdCopyBufferToTexture(&s_Cmd, src, s_Textures[i], nullptr, &r, 0);
                 s_Handles[i] = CmdEndRecording(&s_Cmd);
+                CopyRegion hr{x, y, 0, w, hudH, 1};
+                CmdBeginRecording(&s_Cmd);
+                CmdCopyBufferToTexture(&s_Cmd, src, s_Textures[i], nullptr, &hr, 0);
+                s_HudHandles[i] = CmdEndRecording(&s_Cmd);
             }
             s_RecordedGeneration = s_TexturesGeneration.load();
             Line l; l << "[oottools] overlay recorded copies for "; l.Dec(n) << " textures";
@@ -179,12 +187,12 @@ namespace oot::overlay {
             }
         }
 
-        void Render() {
+        void Render(int rows) {
             int s = s_Scale;
             int width = PixW * s;
             u64 pitch = u64(width) * s_Bpp;
             u8* base = s_PixelMem;
-            for (int r = 0; r < Rows; r++) {
+            for (int r = 0; r < rows; r++) {
                 for (int gy = 0; gy < font::Height; gy++) {
                     for (int sy = 0; sy < s; sy++) {
                         u8* row = base + (u64(r * font::Height + gy) * s + sy) * pitch;
@@ -233,14 +241,15 @@ namespace oot::overlay {
 
     void BeforePresent(void* queue, void* window, int index) {
         s_Presents++;
-        if (!s_Visible.load()) return;
+        bool full = s_Visible.load();
+        if (!full && !s_Hud.load()) return;
         u32 st = s_State.load();
         if (st == 2) return;
         if (st == 0 && !Init()) return;
         if (s_RecordedGeneration != s_TexturesGeneration.load()) Record();
         if (index < 0 || index >= s_TextureCount.load()) return;
-        if (s_Dirty.exchange(false)) Render();
-        QueueSubmitCommands(queue, 1, &s_Handles[index]);
+        if (s_Dirty.exchange(false)) Render(full ? Rows : HudRows);
+        QueueSubmitCommands(queue, 1, full ? &s_Handles[index] : &s_HudHandles[index]);
     }
 
     void Show(bool visible) {
@@ -249,6 +258,13 @@ namespace oot::overlay {
     }
 
     bool Visible() { return s_Visible.load(); }
+
+    void ShowHud(bool visible) {
+        s_Hud.store(visible);
+        s_Dirty.store(true);
+    }
+
+    bool HudVisible() { return s_Hud.load(); }
 
     void Clear() {
         memset(s_Chars, ' ', sizeof(s_Chars));

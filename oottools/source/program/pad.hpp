@@ -63,6 +63,8 @@ namespace oot::pad {
 
     /* Loads a script file from the SD card and plays it. */
     s32 PlayFile(const char* path, u32 delayFrames = 0);
+    /* True while a delayed PlayFile has not started yet. */
+    bool StartPending();
 
     /* Button bits (nn::hid::NpadButton). */
     enum Button : u64 {
