@@ -10,4 +10,7 @@ namespace oot::menu {
     void Toggle();
     bool IsOpen();
 
+    /* Air control settings (also changed from the Link page). */
+    void SetAir(bool airJump, bool steer, float launch, float gravity, float steerSpeed);
+
 }

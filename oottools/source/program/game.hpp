@@ -31,6 +31,7 @@ namespace oot::game {
        checked against Link's position before every use. Returns the number of records. */
     int FindPhysics(bool force);
     int PhysicsCount();
+    u64 PhysicsRecord(int i);
 
     /* Moves Link (all physics records, then a 2-frame stick nudge so the physics wakes up). */
     bool Teleport(const float pos[3]);

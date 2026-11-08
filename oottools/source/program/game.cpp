@@ -81,6 +81,7 @@ namespace oot::game {
     }
 
     int PhysicsCount() { return s_PhysCount; }
+    u64 PhysicsRecord(int i) { return i >= 0 && i < s_PhysCount ? s_Phys[i] : 0; }
 
     int FindPhysics(bool force) {
         LinkInfo li = ReadLink();

@@ -38,7 +38,7 @@ namespace oot::server {
 
         enum Cmd : u8 { Ping = 1, Read = 2, Write = 3, Status = 4, TasLoad = 5, TasPlay = 6, TasStop = 7, Pad = 8,
                        Batch = 9, Scan = 10, RecStart = 11, RecStop = 12, PlayFile = 13, Menu = 14, OverlayInfo = 15, Link = 16,
-                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21, PatternSearch = 22 };
+                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21, PatternSearch = 22, Air = 23, PhysicsList = 24 };
         enum Result : u8 { Ok = 0, BadCommand = 1, BadArgs = 2, BadAddress = 3 };
 
         s32 s_Listen = -1;
@@ -309,6 +309,20 @@ namespace oot::server {
                     u32 n = size >= 4 ? Get<u32>(p) : 1;
                     control::Step(n);
                     return Reply(Ok);
+                }
+                case Air: {
+                    /* u8 airJump, u8 steer, u16 pad, f32 launch, f32 gravityPerFrame, f32 steerSpeed */
+                    if (size != 16) return Reply(BadArgs);
+                    float f[3];
+                    memcpy(f, p + 4, 12);
+                    menu::SetAir(p[0], p[1], f[0], f[1], f[2]);
+                    return Reply(Ok);
+                }
+                case PhysicsList: {
+                    u64 a[16];
+                    int n = game::PhysicsCount();
+                    for (int i = 0; i < n && i < 16; i++) a[i] = game::PhysicsRecord(i);
+                    return Reply(Ok, a, n * 8);
                 }
                 case PatternSearch: {
                     /* u32 mode (0 u8, 1 bits, 2 u32, 3 u16), u32 stride, u32 maxMismatch, u32 align, u32 count, count x (u32 index, u32 value) */

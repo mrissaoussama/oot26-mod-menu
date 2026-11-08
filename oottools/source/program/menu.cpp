@@ -309,6 +309,10 @@ namespace oot::menu {
 
     bool IsOpen() { return s_Open; }
 
+    void SetAir(bool airJump, bool steer, float launch, float gravity, float steerSpeed) {
+        s_Air = game::AirSettings{airJump, steer, launch, gravity, steerSpeed};
+    }
+
     void OnFrame() {
         u64 now = pad::LatestReal().buttons;
         static u64 s_ComboPrev;
