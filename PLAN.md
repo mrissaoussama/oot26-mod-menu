@@ -129,6 +129,24 @@ is Lichii. Keep the mod free of emulator-only tricks so it can move to hardware 
   heap) after a fresh load, or trace a getBool call from an AI/event query function
   (e.g. strings `QueryGetGameDataBool`, `SeqQueryGetGameDataBool`).
 
+## Feature list (2026-11-09)
+
+Menu (hold + D-pad Down; hold = L+R by default, ZL+ZR or Minus in Settings):
+- Link: position/velocity/state, health, 3 position slots (saved in sd:/oottools/settings.txt), refill health,
+  moon jump (hold X), air jump v2 (X in the air starts a new arc), air steering, physics rescan.
+- TAS: record to sd:/oottools/tas/recN.txt, play files, stop, retry mode (load position 1 then play) with a
+  repeat count.
+- Watches: Link info, raw pad, server port, custom watches from sd:/oottools/watches.txt
+  (example in mod/watches.example.txt).
+- Settings: input HUD strip, combo hold button, reload watches.
+- hold+Up pause, hold+Right frame advance. The game never sees hold + D-pad.
+
+Server (mod/client.py): status, read/write/batch, scan, pattern search, link, teleport, physics, health,
+TAS load/play/stop/record/play file, pause/step, menu, overlay info, air settings, physics record list.
+
+Untested in game yet: air jump/steering, background physics scan, HUD, repeat count, settings file,
+watches, combo choice, teleport velocity reset, actor create probe (main+0x2c2b220, logs 40 calls).
+
 ## Phases
 
 ### Phase 0: feasibility (first)
