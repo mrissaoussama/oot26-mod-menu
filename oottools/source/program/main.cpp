@@ -9,6 +9,8 @@
 
 extern "C" void* nvnBootstrapLoader(const char*);
 
+namespace oot::probe { void Install(); }
+
 namespace oot {
 
     namespace {
@@ -73,6 +75,7 @@ extern "C" void exl_main(void* x0, void* x1) {
     exl::hook::Initialize();
     oot::pad::InstallHooks();
     BootstrapHook::InstallAtFuncPtr(nvnBootstrapLoader);
+    oot::probe::Install();
     { oot::Line l; l << "[oottools] hooks installed"; }
 }
 
