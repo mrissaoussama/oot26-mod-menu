@@ -1,0 +1,222 @@
+#include "pad.hpp"
+#include "log.hpp"
+#include <atomic>
+
+namespace nn::hid {
+    struct NpadFullKeyState;
+    int GetNpadStates(NpadFullKeyState*, int, const unsigned int&);
+}
+
+namespace oot::pad {
+
+    namespace {
+
+        constexpr u32 MaxEntries = 1 << 16;
+        constexpr int MaxStates = 16;
+
+        Entry s_Entries[MaxEntries];
+        u32 s_Count;
+        u32 s_LastFrame;
+        u32 s_Cursor;
+
+        std::atomic<u32> s_State{static_cast<u32>(TasState::Idle)};
+        std::atomic<u32> s_Frame{0};
+
+        /* Double buffer for the input of the current TAS frame, read by the hid thread. */
+        Entry s_Current[2];
+        std::atomic<u32> s_CurrentIndex{0};
+
+        State s_LastReal[MaxStates];
+        std::atomic<int> s_LastRealCount{0};
+        std::atomic<u64> s_Polls{0};
+        std::atomic<bool> s_LayoutOk{false};
+        bool s_LayoutLogged;
+
+        struct KeyName { const char* name; u32 bit; };
+        constexpr KeyName Keys[] = {
+            {"KEY_A", 0}, {"KEY_B", 1}, {"KEY_X", 2}, {"KEY_Y", 3},
+            {"KEY_LSTICK", 4}, {"KEY_RSTICK", 5}, {"KEY_L", 6}, {"KEY_R", 7},
+            {"KEY_ZL", 8}, {"KEY_ZR", 9}, {"KEY_PLUS", 10}, {"KEY_MINUS", 11},
+            {"KEY_DLEFT", 12}, {"KEY_DUP", 13}, {"KEY_DRIGHT", 14}, {"KEY_DDOWN", 15},
+            {"KEY_SL", 24}, {"KEY_SR", 25},
+        };
+
+        /* hid also reports stick directions as buttons (bits 16-23). */
+        u64 StickBits(s32 lx, s32 ly, s32 rx, s32 ry) {
+            constexpr s32 T = 0x4000;
+            u64 b = 0;
+            if (lx < -T) b |= 1ull << 16;
+            if (ly > T) b |= 1ull << 17;
+            if (lx > T) b |= 1ull << 18;
+            if (ly < -T) b |= 1ull << 19;
+            if (rx < -T) b |= 1ull << 20;
+            if (ry > T) b |= 1ull << 21;
+            if (rx > T) b |= 1ull << 22;
+            if (ry < -T) b |= 1ull << 23;
+            return b;
+        }
+
+        void CheckLayout(const State* s, int n) {
+            if (s_LayoutOk.load() || n < 2) return;
+            s64 d = s[0].sampling - s[1].sampling;
+            bool ok = (d == 1 || d == -1) && s[0].sampling > 0;
+            if (!s_LayoutLogged) {
+                s_LayoutLogged = true;
+                Line l; l << "[oottools] pad layout check n="; l.Dec(n) << " s0="; l.Dec(s[0].sampling) << " s1="; l.Dec(s[1].sampling);
+                l << (ok ? " ok " : " MISMATCH ");
+                l.Bytes(s, 0x50);
+            }
+            if (ok) s_LayoutOk.store(true);
+        }
+
+        void Override(State* s, int n) {
+            const Entry& e = s_Current[s_CurrentIndex.load(std::memory_order_acquire)];
+            u64 buttons = e.buttons | StickBits(e.lx, e.ly, e.rx, e.ry);
+            for (int i = 0; i < n; i++) {
+                s[i].buttons = buttons;
+                s[i].lx = e.lx; s[i].ly = e.ly;
+                s[i].rx = e.rx; s[i].ry = e.ry;
+                s[i].attributes |= 1; /* connected */
+            }
+        }
+
+        void SetCurrent(const Entry& e) {
+            u32 next = s_CurrentIndex.load() ^ 1;
+            s_Current[next] = e;
+            s_CurrentIndex.store(next, std::memory_order_release);
+        }
+
+        /* Parsing helpers. */
+        bool IsSpace(char c) { return c == ' ' || c == '\t' || c == '\r'; }
+
+        bool ParseInt(const char*& p, const char* end, s32& out) {
+            bool neg = false;
+            if (p < end && (*p == '-' || *p == '+')) { neg = *p == '-'; p++; }
+            if (p >= end || *p < '0' || *p > '9') return false;
+            s64 v = 0;
+            while (p < end && *p >= '0' && *p <= '9') { v = v * 10 + (*p - '0'); p++; }
+            out = static_cast<s32>(neg ? -v : v);
+            return true;
+        }
+
+        bool TokenEq(const char* a, u64 len, const char* b) {
+            u64 i = 0;
+            for (; i < len; i++) if (!b[i] || a[i] != b[i]) return false;
+            return b[i] == 0;
+        }
+
+        s32 Clamp(s32 v) { return v < -32767 ? -32767 : v > 32767 ? 32767 : v; }
+
+    }
+
+    HOOK_DEFINE_TRAMPOLINE(FullKeyHook) {
+        static int Callback(nn::hid::NpadFullKeyState* out, int count, const unsigned int& id) {
+            int n = Orig(out, count, id);
+            auto states = reinterpret_cast<State*>(out);
+            s_Polls.fetch_add(1);
+            if (id == 0 && n > 0) {
+                int keep = n < MaxStates ? n : MaxStates;
+                for (int i = 0; i < keep; i++) s_LastReal[i] = states[i];
+                s_LastRealCount.store(keep);
+                CheckLayout(states, n);
+                if (s_State.load() == static_cast<u32>(TasState::Playing) && s_LayoutOk.load()) Override(states, n);
+            }
+            return n;
+        }
+    };
+
+    void InstallHooks() {
+        FullKeyHook::InstallAtFuncPtr(static_cast<int (*)(nn::hid::NpadFullKeyState*, int, const unsigned int&)>(nn::hid::GetNpadStates));
+    }
+
+    void OnFrame() {
+        if (s_State.load() != static_cast<u32>(TasState::Playing)) return;
+        u32 f = s_Frame.load() + 1;
+        if (f > s_LastFrame) { Stop(); return; }
+        s_Frame.store(f);
+        while (s_Cursor < s_Count && s_Entries[s_Cursor].frame < f) s_Cursor++;
+        Entry e{f, 0, 0, 0, 0, 0};
+        if (s_Cursor < s_Count && s_Entries[s_Cursor].frame == f) e = s_Entries[s_Cursor];
+        SetCurrent(e);
+    }
+
+    s32 LoadScript(const char* text, u64 size) {
+        Stop();
+        const char* p = text;
+        const char* end = text + size;
+        u32 count = 0;
+        u32 last = 0;
+        while (p < end && count < MaxEntries) {
+            const char* eol = p;
+            while (eol < end && *eol != '\n') eol++;
+            const char* q = p;
+            while (q < eol && IsSpace(*q)) q++;
+            Entry e{};
+            s32 frame;
+            if (q < eol && ParseInt(q, eol, frame) && frame >= 0) {
+                e.frame = static_cast<u32>(frame);
+                while (q < eol && IsSpace(*q)) q++;
+                /* Keys separated by ';' up to the next space. */
+                const char* ks = q;
+                while (q < eol && !IsSpace(*q)) q++;
+                const char* ke = q;
+                while (ks < ke) {
+                    const char* t = ks;
+                    while (t < ke && *t != ';') t++;
+                    for (auto& k : Keys) if (TokenEq(ks, t - ks, k.name)) e.buttons |= 1u << k.bit;
+                    ks = t < ke ? t + 1 : t;
+                }
+                while (q < eol && IsSpace(*q)) q++;
+                s32 v;
+                if (ParseInt(q, eol, v)) { e.lx = Clamp(v); if (q < eol && *q == ';') { q++; if (ParseInt(q, eol, v)) e.ly = Clamp(v); } }
+                while (q < eol && IsSpace(*q)) q++;
+                if (ParseInt(q, eol, v)) { e.rx = Clamp(v); if (q < eol && *q == ';') { q++; if (ParseInt(q, eol, v)) e.ry = Clamp(v); } }
+                if (count && e.frame <= s_Entries[count - 1].frame) {
+                    /* Scripts are sorted; a repeated frame replaces the previous line. */
+                    if (e.frame == s_Entries[count - 1].frame) s_Entries[count - 1] = e;
+                } else {
+                    s_Entries[count++] = e;
+                }
+                if (e.frame > last) last = e.frame;
+            }
+            p = eol < end ? eol + 1 : eol;
+        }
+        s_Count = count;
+        s_LastFrame = last;
+        s_State.store(static_cast<u32>(count ? TasState::Loaded : TasState::Idle));
+        Line l; l << "[oottools] tas loaded entries="; l.Dec(count) << " last frame="; l.Dec(last);
+        return static_cast<s32>(count);
+    }
+
+    void Play() {
+        if (!s_Count) return;
+        s_Cursor = 0;
+        s_Frame.store(0);
+        Entry e{0, 0, 0, 0, 0, 0};
+        if (s_Entries[0].frame == 0) e = s_Entries[0];
+        SetCurrent(e);
+        s_State.store(static_cast<u32>(TasState::Playing));
+        Line l; l << "[oottools] tas play, layout "; l << (s_LayoutOk.load() ? "ok" : "NOT CONFIRMED (no override)");
+    }
+
+    void Stop() {
+        if (s_State.load() == static_cast<u32>(TasState::Playing)) {
+            Line l; l << "[oottools] tas stop at frame "; l.Dec(s_Frame.load());
+        }
+        s_State.store(static_cast<u32>(s_Count ? TasState::Loaded : TasState::Idle));
+    }
+
+    TasState GetTasState() { return static_cast<TasState>(s_State.load()); }
+    u32 GetTasFrame() { return s_Frame.load(); }
+    u32 GetTasLength() { return s_LastFrame; }
+    u64 GetPollCount() { return s_Polls.load(); }
+    bool LayoutConfirmed() { return s_LayoutOk.load(); }
+
+    void CopyLastReal(State* out, int max, int* count) {
+        int n = s_LastRealCount.load();
+        if (n > max) n = max;
+        for (int i = 0; i < n; i++) out[i] = s_LastReal[i];
+        *count = n;
+    }
+
+}

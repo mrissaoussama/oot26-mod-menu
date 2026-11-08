@@ -1,76 +1,70 @@
 #include "lib.hpp"
+#include "log.hpp"
+#include "pad.hpp"
+#include "server.hpp"
+#include <atomic>
 
-/* Phase 0: prove the module loads and the input hooks fire, without changing game behaviour. */
+extern "C" void* nvnBootstrapLoader(const char*);
 
-namespace nn::hid {
-    struct NpadFullKeyState;
-    struct NpadHandheldState;
-    struct NpadJoyDualState;
-    int GetNpadStates(NpadFullKeyState*, int, const unsigned int&);
-    int GetNpadStates(NpadHandheldState*, int, const unsigned int&);
-    int GetNpadStates(NpadJoyDualState*, int, const unsigned int&);
+namespace oot {
+
+    namespace {
+
+        std::atomic<u64> s_Frames{0};
+
+    }
+
+    bool StrEq(const char* a, const char* b) {
+        while (*a && *a == *b) { a++; b++; }
+        return *a == *b;
+    }
+
+    /* NVN: the game gets nvnDeviceGetProcAddress from nvnBootstrapLoader, then every other proc from it.
+       Wrapping nvnQueuePresentTexture gives one call per presented frame. */
+    using GetProcAddressFn = void* (*)(void* device, const char* name);
+    using PresentFn = void (*)(void* queue, void* window, int index);
+    GetProcAddressFn s_RealGetProcAddress;
+    PresentFn s_RealPresent;
+
+    void PresentHook(void* queue, void* window, int index) {
+        s_Frames.fetch_add(1);
+        pad::OnFrame();
+        server::OnFrame();
+        s_RealPresent(queue, window, index);
+    }
+
+    void* GetProcAddressHook(void* device, const char* name) {
+        void* real = s_RealGetProcAddress(device, name);
+        if (!name || !real) return real;
+        if (StrEq(name, "nvnQueuePresentTexture")) {
+            s_RealPresent = reinterpret_cast<PresentFn>(real);
+            return reinterpret_cast<void*>(PresentHook);
+        }
+        if (StrEq(name, "nvnDeviceGetProcAddress")) return reinterpret_cast<void*>(GetProcAddressHook);
+        return real;
+    }
+
+    u64 GetFrame() { return s_Frames.load(); }
+
 }
 
-namespace {
-
-    void Log(const char* s) {
-        u64 n = 0;
-        while (s[n]) n++;
-        svcOutputDebugString(s, n);
-    }
-
-    void LogCount(const char* prefix, u64 value) {
-        char buf[96];
-        u64 n = 0;
-        while (prefix[n] && n < 64) { buf[n] = prefix[n]; n++; }
-        char digits[24];
-        int d = 0;
-        do { digits[d++] = '0' + value % 10; value /= 10; } while (value && d < 20);
-        while (d) buf[n++] = digits[--d];
-        buf[n] = 0;
-        Log(buf);
-    }
-
-    u64 s_FullKeyCalls, s_HandheldCalls, s_JoyDualCalls;
-
-    void Count(u64& calls, const char* name) {
-        if (calls == 0) LogCount(name, 0);
-        calls++;
-        if (calls % 600 == 0) LogCount(name, calls);
-    }
-
-}
-
-HOOK_DEFINE_TRAMPOLINE(FullKeyHook) {
-    static int Callback(nn::hid::NpadFullKeyState* out, int count, const unsigned int& id) {
-        Count(s_FullKeyCalls, "[oottools] GetNpadStates(FullKey) calls=");
-        return Orig(out, count, id);
-    }
-};
-
-HOOK_DEFINE_TRAMPOLINE(HandheldHook) {
-    static int Callback(nn::hid::NpadHandheldState* out, int count, const unsigned int& id) {
-        Count(s_HandheldCalls, "[oottools] GetNpadStates(Handheld) calls=");
-        return Orig(out, count, id);
-    }
-};
-
-HOOK_DEFINE_TRAMPOLINE(JoyDualHook) {
-    static int Callback(nn::hid::NpadJoyDualState* out, int count, const unsigned int& id) {
-        Count(s_JoyDualCalls, "[oottools] GetNpadStates(JoyDual) calls=");
-        return Orig(out, count, id);
+HOOK_DEFINE_TRAMPOLINE(BootstrapHook) {
+    static void* Callback(const char* name) {
+        void* real = Orig(name);
+        if (name && real && oot::StrEq(name, "nvnDeviceGetProcAddress")) {
+            oot::s_RealGetProcAddress = reinterpret_cast<oot::GetProcAddressFn>(real);
+            return reinterpret_cast<void*>(oot::GetProcAddressHook);
+        }
+        return real;
     }
 };
 
 extern "C" void exl_main(void* x0, void* x1) {
-    Log("[oottools] exl_main: module loaded");
+    { oot::Line l; l << "[oottools] loaded, main at "; l.Hex(exl::util::GetMainModuleInfo().m_Total.m_Start); }
     exl::hook::Initialize();
-
-    FullKeyHook::InstallAtFuncPtr(static_cast<int (*)(nn::hid::NpadFullKeyState*, int, const unsigned int&)>(nn::hid::GetNpadStates));
-    HandheldHook::InstallAtFuncPtr(static_cast<int (*)(nn::hid::NpadHandheldState*, int, const unsigned int&)>(nn::hid::GetNpadStates));
-    JoyDualHook::InstallAtFuncPtr(static_cast<int (*)(nn::hid::NpadJoyDualState*, int, const unsigned int&)>(nn::hid::GetNpadStates));
-
-    Log("[oottools] hooks installed");
+    oot::pad::InstallHooks();
+    BootstrapHook::InstallAtFuncPtr(nvnBootstrapLoader);
+    { oot::Line l; l << "[oottools] hooks installed"; }
 }
 
 extern "C" NORETURN void exl_exception_entry() {
