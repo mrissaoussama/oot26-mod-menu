@@ -16,6 +16,7 @@ extern "C" {
     s32 nnsocketPoll(oot_pollfd* fds, u64 nfds, s32 timeout);
     s32 nnsocketClose(s32 fd);
     s32 nnsocketSetSockOpt(s32 fd, s32 level, s32 option, const void* value, u32 len);
+    s32 nnsocketGetLastErrno();
 }
 
 namespace oot::server {
@@ -24,7 +25,7 @@ namespace oot::server {
 
         constexpr u16 Port = 7331;
         constexpr s32 AF_INET_ = 2, SOCK_STREAM_ = 1, SOL_SOCKET_ = 0xffff, SO_REUSEADDR_ = 4;
-        constexpr s16 POLLIN_ = 1;
+        constexpr s16 POLLIN_ = 1, POLLERR_ = 8, POLLHUP_ = 0x10, POLLNVAL_ = 0x20;
         constexpr u64 RxSize = 4 << 20;
         constexpr u64 TxSize = 0x10100;
         constexpr u32 MaxRead = 0x10000;
@@ -47,9 +48,19 @@ namespace oot::server {
             s_RxUsed = 0;
         }
 
+        int s_Failures;
+
+        bool Fail(const char* step, s32 fd) {
+            if (s_Failures++ < 5) {
+                Line l; l << "[oottools] server " << step << " failed, errno="; l.Dec(nnsocketGetLastErrno());
+            }
+            if (fd >= 0) nnsocketClose(fd);
+            return false;
+        }
+
         bool StartListening() {
             s32 fd = nnsocketSocket(AF_INET_, SOCK_STREAM_, 0);
-            if (fd < 0) return false;
+            if (fd < 0) return Fail("socket", -1);
             s32 one = 1;
             nnsocketSetSockOpt(fd, SOL_SOCKET_, SO_REUSEADDR_, &one, sizeof(one));
             oot_sockaddr_in a{};
@@ -57,10 +68,8 @@ namespace oot::server {
             a.family = AF_INET_;
             a.port = Htons(Port);
             a.addr = 0;
-            if (nnsocketBind(fd, &a, sizeof(a)) < 0 || nnsocketListen(fd, 1) < 0) {
-                nnsocketClose(fd);
-                return false;
-            }
+            if (nnsocketBind(fd, &a, sizeof(a)) < 0) return Fail("bind", fd);
+            if (nnsocketListen(fd, 1) < 0) return Fail("listen", fd);
             s_Listen = fd;
             Line l; l << "[oottools] server listening on port "; l.Dec(Port);
             return true;
@@ -69,6 +78,15 @@ namespace oot::server {
         bool Readable(s32 fd) {
             oot_pollfd p{fd, POLLIN_, 0};
             return nnsocketPoll(&p, 1, 0) > 0 && (p.revents & POLLIN_);
+        }
+
+        /* POLLIN, or hangup/error (Lichii reports a closed peer as POLLHUP without POLLIN). */
+        bool ReadableOrClosed(s32 fd, bool& closed) {
+            oot_pollfd p{fd, POLLIN_, 0};
+            closed = false;
+            if (nnsocketPoll(&p, 1, 0) <= 0) return false;
+            closed = (p.revents & (POLLERR_ | POLLHUP_ | POLLNVAL_)) && !(p.revents & POLLIN_);
+            return true;
         }
 
         bool SendAll(const void* data, u64 size) {
@@ -167,8 +185,9 @@ namespace oot::server {
         }
 
         void Pump() {
-            for (int rounds = 0; rounds < 64 && s_Client >= 0 && Readable(s_Client); rounds++) {
-                if (s_RxUsed == RxSize) { CloseClient(); return; }
+            bool closed = false;
+            for (int rounds = 0; rounds < 64 && s_Client >= 0 && ReadableOrClosed(s_Client, closed); rounds++) {
+                if (closed || s_RxUsed == RxSize) { CloseClient(); return; }
                 s64 n = nnsocketRecv(s_Client, s_Rx + s_RxUsed, RxSize - s_RxUsed, 0);
                 if (n <= 0) { CloseClient(); return; }
                 s_RxUsed += static_cast<u64>(n);
@@ -192,11 +211,14 @@ namespace oot::server {
 
     void OnFrame() {
         u64 frame = GetFrame();
+        if (frame == 1) { Line l; l << "[oottools] first frame"; }
         if (s_Listen < 0) {
             if (frame < s_RetryFrame) return;
             if (!StartListening()) { s_RetryFrame = frame + 300; return; }
         }
-        if (s_Client < 0 && Readable(s_Listen)) {
+        if (Readable(s_Listen)) {
+            /* A new connection replaces the current one, so a client that vanished cannot block the server. */
+            CloseClient();
             oot_sockaddr_in a{};
             u32 len = sizeof(a);
             s_Client = nnsocketAccept(s_Listen, &a, &len);

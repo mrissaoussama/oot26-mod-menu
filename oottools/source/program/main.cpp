@@ -38,6 +38,7 @@ namespace oot {
         if (!name || !real) return real;
         if (StrEq(name, "nvnQueuePresentTexture")) {
             s_RealPresent = reinterpret_cast<PresentFn>(real);
+            Line l; l << "[oottools] present hooked";
             return reinterpret_cast<void*>(PresentHook);
         }
         if (StrEq(name, "nvnDeviceGetProcAddress")) return reinterpret_cast<void*>(GetProcAddressHook);
