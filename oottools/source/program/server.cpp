@@ -85,25 +85,26 @@ namespace oot::server {
         }
 
         bool StartListening() {
-            s32 fd = nnsocketSocket(AF_INET_, SOCK_STREAM_, 0);
-            if (fd < 0) return Fail("socket", -1);
-            /* No SO_REUSEADDR: after a game restart inside the emulator the old listening socket can
-               survive on the host and swallow connections, so take the next free port instead. */
-            u16 port = FirstPort;
-            for (; port <= LastPort; port++) {
+            /* No SO_REUSEADDR: after a game restart inside the emulator the old listening socket
+               survives on the host and keeps the port, where either bind or listen fails. Take the
+               next port with a fresh socket. */
+            for (u16 port = FirstPort; port <= LastPort; port++) {
+                s32 fd = nnsocketSocket(AF_INET_, SOCK_STREAM_, 0);
+                if (fd < 0) return Fail("socket", -1);
                 oot_sockaddr_in a{};
                 a.len = sizeof(a);
                 a.family = AF_INET_;
                 a.port = Htons(port);
                 a.addr = 0;
-                if (nnsocketBind(fd, &a, sizeof(a)) == 0) break;
+                if (nnsocketBind(fd, &a, sizeof(a)) == 0 && nnsocketListen(fd, 1) == 0) {
+                    s_Listen = fd;
+                    s_Port = port;
+                    Line l; l << "[oottools] server listening on port "; l.Dec(s_Port);
+                    return true;
+                }
+                nnsocketClose(fd);
             }
-            if (port > LastPort) return Fail("bind", fd);
-            s_Port = port;
-            if (nnsocketListen(fd, 1) < 0) return Fail("listen", fd);
-            s_Listen = fd;
-            Line l; l << "[oottools] server listening on port "; l.Dec(s_Port);
-            return true;
+            return Fail("bind/listen on every port", -1);
         }
 
         bool Readable(s32 fd) {

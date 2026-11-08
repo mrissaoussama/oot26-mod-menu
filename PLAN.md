@@ -115,6 +115,20 @@ is Lichii. Keep the mod free of emulator-only tricks so it can move to hardware 
   (no window focus, no hotkeys). Requests are served once per frame (~16 per second at the
   current frame rate), so bulk reads should be batched into one request.
 
+### GameData flags (Phase 5, deferred 2026-11-09)
+
+- Names and save format: `D:\zelda save editor\oot-re` (`oot_flags_db.json`, 8554 named; `ootcore.py`).
+- In memory there is a full progress.sav image (magic 0x01020304, data offset 0x175d8, same order as the
+  file) preceded by a heap block header. It matches the loaded slot exactly but is NOT live: it only
+  changes on save.
+- Live: an open-addressing map Bool hash -> index (0..11291), 8-byte entries {hash, index}, linear probing,
+  slot = hash % capacity, count at map+0x20 (insert code at main+0xdfef94, in the function that also names
+  a heap "gmd::GameDataMgr", main+0xdff11c). A plain list of Bool hashes in definition order exists too.
+- Not found yet: the live value array the index points into (no byte/u32/bit array within +-4 MB of the
+  map matches slot values). Next try: `pattern_search` in client.py (runs inside the game over the whole
+  heap) after a fresh load, or trace a getBool call from an AI/event query function
+  (e.g. strings `QueryGetGameDataBool`, `SeqQueryGetGameDataBool`).
+
 ## Phases
 
 ### Phase 0: feasibility (first)
