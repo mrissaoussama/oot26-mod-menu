@@ -11,6 +11,10 @@ namespace oot::gear {
 
     namespace {
         constexpr u64 VtEquip = 0x4B49698, VtOwner = 0x4BDFE68;
+        /* Link's movement object keeps the boot type main+0x4b6eb0 derives from the boots actor he wears:
+           +0x28 (0 none, 1 heavy, 2 hover), +0x2C previous. Found by its vtable and Link's actor at +0x110. */
+        constexpr u64 VtMove = 0x498C2C0, MoveLink = 0x110, MoveBootType = 0x28;
+        u64 s_Move;
         constexpr u64 OwnerOfLink = 0x18, CompInOwner = 0x470;
         constexpr u64 ReapplyGear = 0xf201b0;
         constexpr int StrBoots = 0x12;
@@ -69,18 +73,21 @@ namespace oot::gear {
                 }
                 u64 a = (s_Scan.addr + 7) & ~7ull;
                 u64 stop = s_Scan.regionEnd < a + budget ? s_Scan.regionEnd : a + budget;
-                u64 want = m + (s_Scan.second ? VtOwner : VtEquip);
+                u64 want = m + (s_Scan.second ? VtOwner : VtEquip), move = m + VtMove;
                 for (; a + 8 <= stop; a += 8) {
-                    if (*reinterpret_cast<const u64*>(a) != want) continue;
+                    u64 v = *reinterpret_cast<const u64*>(a);
+                    if (s_Scan.second && v == move && !s_Move && mem::Accessible(a + MoveLink, 8, Perm_R) &&
+                        *reinterpret_cast<const u64*>(a + MoveLink) == link) { s_Move = a; if (s_Owner) { s_Scan.active = false; break; } continue; }
+                    if (v != want) continue;
                     if (!s_Scan.second && CompValid(a, link)) { s_Comp = a; a = Hi; break; }
-                    if (s_Scan.second && OwnerValid(a, s_Comp)) { s_Owner = a; s_Scan.active = false; break; }
+                    if (s_Scan.second && OwnerValid(a, s_Comp)) { s_Owner = a; if (s_Move) { s_Scan.active = false; break; } }
                 }
                 u64 done = a > s_Scan.addr ? a - s_Scan.addr : 8;
                 budget = budget > done ? budget - done : 0;
                 s_Scan.addr = a >= s_Scan.regionEnd ? (a >= Hi ? Hi : s_Scan.regionEnd) : a;
             }
             if (!s_Scan.active) {
-                Line l; l << "[oottools] gear: component "; l.Hex(s_Comp) << " owner "; l.Hex(s_Owner);
+                Line l; l << "[oottools] gear: component "; l.Hex(s_Comp) << " owner "; l.Hex(s_Owner) << " movement "; l.Hex(s_Move);
             }
         }
 
@@ -126,7 +133,7 @@ namespace oot::gear {
         params::Require();
         u64 link = game::FindLinkObj();
         if (!OwnerValid(s_Owner, s_Comp) || !CompValid(s_Comp, link)) {
-            s_Comp = s_Owner = 0;
+            s_Comp = s_Owner = s_Move = 0;
             s_Scan = {true, Lo, 0, false};
             s_Pending = true;
             SetStatus("finding Link's equipment...");
@@ -136,6 +143,13 @@ namespace oot::gear {
     }
 
     bool HoverBoots() { return s_On; }
+
+    void GameTick() {
+        if (!s_On || !s_Move) return;
+        u64 vt = 0, l = 0;
+        if (!mem::Read(s_Move, vt) || vt != mem::MainBase() + VtMove || !mem::Read(s_Move + MoveLink, l) || l != game::FindLinkObj()) { s_Move = 0; return; }
+        *reinterpret_cast<s32*>(s_Move + MoveBootType) = 2;
+    }
     void SetFloatFrames(float f) { s_Frames = f < 0 ? 0 : f; if (s_On) ApplyTimes(); }
     float FloatFrames() { return s_Frames; }
     const char* Status() { return s_Status; }

@@ -253,90 +253,86 @@ namespace oot::game {
         return true;
     }
 
-    void AirControl(const AirSettings& s, u64 buttons, u64 prevButtons, s32 lx, s32 ly) {
-        static bool s_Arc;
-        static double s_Y0[MaxPhys];
-        static u64 s_T0;
-        static bool s_Hovering;
-        static double s_HoverY[MaxPhys];
-        static float s_PrevY;
-        static u64 s_LastAirTick;
-        if (!s.airJump && !s.steer && !s.hover) { s_Arc = s_Hovering = false; return; }
-        LinkInfo li = ReadLink();
-        if (!li.valid) { s_Arc = s_Hovering = false; return; }
-        /* Bit 0x40 of the state byte also stays set while standing after some landings, so "in the air"
-           also needs vertical motion (or one of our own arcs / hovers running). */
-        float vy = li.vel[1];
-        float dyFrame = li.pos[1] - s_PrevY;
-        s_PrevY = li.pos[1];
-        bool moving = vy > 0.05f || vy < -0.05f || dyFrame > 0.01f || dyFrame < -0.01f;
-        u64 now = svcGetSystemTick();
-        if ((li.stateBits & 0x40) && moving) s_LastAirTick = now;
-        bool inAir = (li.stateBits & 0x40) && (s_Arc || s_Hovering || now - s_LastAirTick < 19200000ull / 5);
-        bool jumpEdge = (buttons & pad::X) && !(prevButtons & pad::X);
-        if (s.airJump && inAir && jumpEdge && FindPhysics(false)) {
-            /* Air jump v3: give Link the take-off speed the way the game's own jump does. The live records
-               (about 0.585 above Link) carry this frame's vertical speed at +0x2C and next frame's at +0x44;
-               the game keeps integrating from there, with its own gravity and collision. */
+    namespace {
+        /* Records that follow Link: about 0.585 above his drawn position. Others hold stale copies, and
+           writing heights into those once put Link under the floor. */
+        int LiveRecords(const LinkInfo& li, u64* out) {
             int n = 0;
             for (int i = 0; i < s_PhysCount; i++) {
-                auto d = reinterpret_cast<const double*>(s_Phys[i]);
-                double off = d[1] - li.pos[1];
-                if (off < 0.56 || off > 0.61 || !mem::Accessible(s_Phys[i] + 0x2C, 0x1C, Perm_Rw)) continue;
-                *reinterpret_cast<float*>(s_Phys[i] + 0x2C) = s.launchSpeed;
-                *reinterpret_cast<float*>(s_Phys[i] + 0x44) = s.launchSpeed;
-                n++;
+                if (!mem::Accessible(s_Phys[i], 0x48, Perm_Rw)) continue;
+                double off = reinterpret_cast<const double*>(s_Phys[i])[1] - li.pos[1];
+                if (off > 0.55 && off < 0.62) out[n++] = s_Phys[i];
             }
-            s_Hovering = false;
-            Line l; l << "[oottools] air jump (speed) on "; l.Dec(n) << " records";
-        } else if (s.airJump && jumpEdge && (li.stateBits & 0x40) && !inAir) {
-            Line l; l << "[oottools] air jump ignored: not moving vertically";
-        } else if (s.airJump && jumpEdge && inAir) {
-            Line l; l << "[oottools] air jump ignored: no physics records";
+            return n;
         }
-        /* Arc in real time (the present rate varies): y = y0 + v0 t - g t^2 / 2, g from the per-frame value at 30 fps. */
-        if (s_Arc) {
-            double t = double(now - s_T0) / 19200000.0;
-            double g = double(s.gravityPerFrame) * 30.0;
-            double vNow = s.launchSpeed - g * t;
-            if ((!(li.stateBits & 0x40) && t > 0.1) || vNow < -12.0 || (s.hover && vNow < 0)) {
-                s_Arc = false;
-                Line l; l << "[oottools] air jump end after "; l.Dec(u64(t * 1000)) << " ms";
+    }
+
+    /* Called once per game frame (game thread). */
+    void AirControl(const AirSettings& s, u64 buttons, u64 prevButtons, s32 lx, s32 ly) {
+        static int s_ArcFrame = -1;     /* frames since an air jump started, -1 = none */
+        static double s_ArcBase;        /* Link's height when it started */
+        static bool s_Hovering;
+        static double s_HoverY;
+        static float s_PrevY;
+        static int s_AirFrames;
+        if (!s.airJump && !s.steer && !s.hover) { s_ArcFrame = -1; s_Hovering = false; return; }
+        LinkInfo li = ReadLink();
+        if (!li.valid) { s_ArcFrame = -1; s_Hovering = false; return; }
+        /* Bit 0x40 of the state byte also stays set while standing after some landings: count frames with
+           vertical motion instead. */
+        float dyFrame = li.pos[1] - s_PrevY;
+        s_PrevY = li.pos[1];
+        bool moving = dyFrame > 0.005f || dyFrame < -0.005f;
+        if ((li.stateBits & 0x40) && (moving || s_ArcFrame >= 0 || s_Hovering)) s_AirFrames++;
+        else if (!(li.stateBits & 0x40) || !moving) s_AirFrames = 0;
+        bool inAir = s_AirFrames >= 2 || s_ArcFrame >= 0 || s_Hovering;
+        bool jumpEdge = (buttons & pad::X) && !(prevButtons & pad::X);
+        u64 live[MaxPhys];
+        int nLive = FindPhysics(false) ? LiveRecords(li, live) : 0;
+
+        if (s.airJump && jumpEdge && inAir) {
+            if (nLive) {
+                s_ArcFrame = 0;
+                s_ArcBase = li.pos[1];
+                s_Hovering = false;
+                Line l; l << "[oottools] air jump start, live records "; l.Dec(nLive);
             } else {
-                double dy = s.launchSpeed * t - 0.5 * g * t * t;
-                for (int i = 0; i < s_PhysCount; i++) {
-                    if (!mem::Accessible(s_Phys[i], 24, Perm_Rw)) { s_Arc = false; break; }
-                    reinterpret_cast<double*>(s_Phys[i])[1] = s_Y0[i] + dy;
-                }
+                Line l; l << "[oottools] air jump ignored: no live physics records";
             }
         }
-        /* Hover: once Link starts to fall, hold the height he had. */
-        if (s.hover && !s_Arc && (li.stateBits & 0x40)) {
-            if (!s_Hovering && FindPhysics(false) && (vy < -0.05f || dyFrame < -0.01f)) {
-                for (int i = 0; i < s_PhysCount; i++) s_HoverY[i] = reinterpret_cast<const double*>(s_Phys[i])[1];
-                s_Hovering = true;
+        /* Air jump: the rising half of a jump arc, one game frame at a time (30 per second), written into the
+           live records; from the top the game's own fall takes over (with its collision). */
+        if (s_ArcFrame >= 0) {
+            s_ArcFrame++;
+            double t = s_ArcFrame / 30.0, g = double(s.gravityPerFrame) * 30.0;
+            double v = s.launchSpeed - g * t;
+            if (v <= 0 || !nLive || (!(li.stateBits & 0x40) && s_ArcFrame > 3)) {
+                Line l; l << "[oottools] air jump top after "; l.Dec(s_ArcFrame) << " frames";
+                s_ArcFrame = -1;
+            } else {
+                double target = s_ArcBase + s.launchSpeed * t - 0.5 * g * t * t;
+                double dy = target - li.pos[1];
+                for (int i = 0; i < nLive; i++) reinterpret_cast<double*>(live[i])[1] += dy;
             }
+        }
+        /* Hold height: once Link starts to fall, keep the height he had. */
+        if (s.hover && s_ArcFrame < 0 && (li.stateBits & 0x40) && nLive) {
+            if (!s_Hovering && dyFrame < -0.005f) { s_HoverY = li.pos[1] - dyFrame; s_Hovering = true; }
             if (s_Hovering) {
-                for (int i = 0; i < s_PhysCount; i++) {
-                    if (!mem::Accessible(s_Phys[i], 24, Perm_Rw)) { s_Hovering = false; break; }
-                    reinterpret_cast<double*>(s_Phys[i])[1] = s_HoverY[i];
-                }
+                double dy = s_HoverY - li.pos[1];
+                for (int i = 0; i < nLive; i++) reinterpret_cast<double*>(live[i])[1] += dy;
             }
         } else if (!(li.stateBits & 0x40) || !s.hover) {
             s_Hovering = false;
         }
-        if (s.steer && inAir && (lx || ly) && FindPhysics(false)) {
+        if (s.steer && inAir && (lx || ly) && nLive) {
             float r[2], f[2];
             if (CameraAxes(r, f)) {
-                static u64 s_LastSteer;
-                double dt = s_LastSteer && now - s_LastSteer < 19200000ull / 5 ? double(now - s_LastSteer) / 19200000.0 : 1.0 / 30.0;
-                s_LastSteer = now;
                 float sx = lx / 32767.0f, sy = ly / 32767.0f;
-                double dx = (r[0] * sx + f[0] * sy) * s.steerSpeed * dt;
-                double dz = (r[1] * sx + f[1] * sy) * s.steerSpeed * dt;
-                for (int i = 0; i < s_PhysCount; i++) {
-                    if (!mem::Accessible(s_Phys[i], 24, Perm_Rw)) break;
-                    auto p = reinterpret_cast<double*>(s_Phys[i]);
+                double dx = (r[0] * sx + f[0] * sy) * s.steerSpeed / 30.0;
+                double dz = (r[1] * sx + f[1] * sy) * s.steerSpeed / 30.0;
+                for (int i = 0; i < nLive; i++) {
+                    auto p = reinterpret_cast<double*>(live[i]);
                     p[0] += dx;
                     p[2] += dz;
                 }

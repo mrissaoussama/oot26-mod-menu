@@ -182,7 +182,7 @@ class Game:
         payload = struct.pack('<B', op) + (struct.pack('<5f', *move) if op == 2 else b'')
         b = self.call('freecam', payload)
         active, link, calls, matches = struct.unpack_from('<BBxxII', b, 0)
-        eye, fwd = struct.unpack_from('<3f', b, 16), struct.unpack_from('<3f', b, 28)
+        eye, fwd = struct.unpack_from('<3f', b, 12), struct.unpack_from('<3f', b, 24)
         cam = struct.unpack_from('<Q', b, 40)[0]
         return dict(active=active, link=link, calls=calls, matches=matches, eye=eye, fwd=fwd, camera=hex(cam))
 

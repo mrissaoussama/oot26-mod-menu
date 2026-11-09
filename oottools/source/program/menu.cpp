@@ -823,6 +823,7 @@ namespace oot::menu {
             if (mem::Accessible(t.addr, 4, Perm_Rw)) *reinterpret_cast<u32*>(t.addr) = t.value;
             t.frames--;
         }
+        gear::GameTick();
         if (s_Open) { s_AirPrev = 0; return; }
         auto eff = pad::Effective();
         game::MoonJump(s_MoonJump && (eff.buttons & pad::X), 6.0);

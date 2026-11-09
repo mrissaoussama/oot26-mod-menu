@@ -16,6 +16,8 @@ namespace oot::gear {
     float FloatFrames();
 
     void OnFrame();
+    /* Once per game frame: keeps the boot type at hover. */
+    void GameTick();
     const char* Status();
 
 }
