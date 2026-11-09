@@ -8,6 +8,7 @@
 #include "control.hpp"
 #include "settings.hpp"
 #include "watches.hpp"
+#include "actors.hpp"
 #include <cstring>
 
 namespace oot::menu {
@@ -21,7 +22,7 @@ namespace oot::menu {
         int s_Combo;
         u64 OpenCombo() { return Combos[s_Combo].hold | pad::Down; }
 
-        enum class Page { Main, Link, Tas, Watches, Settings };
+        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner };
 
         bool s_Open;
         bool s_PendingRecord;
@@ -35,6 +36,40 @@ namespace oot::menu {
         bool s_WasPlaying;
         char s_LastFile[96];
         bool s_Hud;
+
+        /* Actors page. */
+        actors::Actor s_ActorList[14];
+        int s_ActorShown;
+
+        /* Spawner page: sd:/oottools/actors.txt, one "name|english|category" per line. */
+        constexpr u64 SpawnFileSize = 512 << 10;
+        constexpr int MaxSpawn = 12000;
+        char s_SpawnFile[SpawnFileSize];
+        u32 s_SpawnLine[MaxSpawn];
+        int s_SpawnCount = -1;
+        char s_SpawnChosen[64];
+
+        void LoadSpawnList() {
+            s64 n = sdfs::ReadAll("sd:/oottools/actors.txt", s_SpawnFile, SpawnFileSize - 1);
+            s_SpawnCount = 0;
+            if (n <= 0) return;
+            s_SpawnFile[n] = 0;
+            u32 i = 0;
+            while (i < u32(n) && s_SpawnCount < MaxSpawn) {
+                s_SpawnLine[s_SpawnCount++] = i;
+                while (i < u32(n) && s_SpawnFile[i] != '\n') i++;
+                if (i < u32(n)) s_SpawnFile[i++] = 0;
+            }
+        }
+
+        /* Field k (0 name, 1 english, 2 category) of spawn line i. */
+        void SpawnField(int i, int k, char* out, int size) {
+            const char* p = s_SpawnFile + s_SpawnLine[i];
+            for (int f = 0; f < k && *p; f++) { while (*p && *p != '|') p++; if (*p) p++; }
+            int n = 0;
+            while (p[n] && p[n] != '|' && p[n] != '\r' && n < size - 1) { out[n] = p[n]; n++; }
+            out[n] = 0;
+        }
         /* HUD pins. */
         enum Pin : u32 { PinInputs = 1, PinPos = 2, PinVel = 4, PinHealth = 8, PinFrame = 16 };
         u32 s_Pins = PinInputs | PinPos | PinVel | PinFrame;
@@ -108,7 +143,9 @@ namespace oot::menu {
 
         int ItemCount() {
             switch (s_Page) {
-                case Page::Main: return 5;
+                case Page::Main: return 7;
+                case Page::Actors: return s_ActorShown > 0 ? s_ActorShown : 1;
+                case Page::Spawner: return s_SpawnCount + 1;
                 case Page::Settings: return SetItems;
                 case Page::Tas: return 4 + (s_FileCount > 0 ? s_FileCount : 0);
                 case Page::Link: return LinkItems;
@@ -186,6 +223,8 @@ namespace oot::menu {
             s_Page = p;
             s_Cursor = s_PageCursor[int(p)];
             if (p == Page::Tas) ListFiles();
+            if (p == Page::Actors && actors::ScanPercent() < 0) actors::StartScan();
+            if (p == Page::Spawner && s_SpawnCount < 0) LoadSpawnList();
         }
 
         void SaveRecording() {
@@ -208,8 +247,10 @@ namespace oot::menu {
                 case Page::Main:
                     if (s_Cursor == 0) Enter(Page::Link);
                     else if (s_Cursor == 1) Enter(Page::Tas);
-                    else if (s_Cursor == 2) Enter(Page::Watches);
-                    else if (s_Cursor == 3) Enter(Page::Settings);
+                    else if (s_Cursor == 2) Enter(Page::Actors);
+                    else if (s_Cursor == 3) Enter(Page::Spawner);
+                    else if (s_Cursor == 4) Enter(Page::Watches);
+                    else if (s_Cursor == 5) Enter(Page::Settings);
                     else Toggle();
                     break;
                 case Page::Tas:
@@ -243,6 +284,31 @@ namespace oot::menu {
                         if (n > 0) { s.S("playing ").S(s_Files[i]); Toggle(); }
                         else s.S("load failed: ").S(s_Files[i]);
                         SetStatus(s.b);
+                    }
+                    break;
+                case Page::Actors:
+                    if (s_Cursor < s_ActorShown) {
+                        float pos[3];
+                        if (actors::Position(s_ActorList[s_Cursor].addr, pos)) {
+                            pos[1] += 0.5f;
+                            SetStatus(game::Teleport(pos) ? "teleported to actor" : "physics scan running, try again");
+                        }
+                    }
+                    break;
+                case Page::Spawner:
+                    if (s_Cursor == 0) {
+                        Fmt f; f.S("restored ").I(actors::RestoreDrops()).S(" drop slots");
+                        SetStatus(f.b);
+                    } else if (s_Cursor - 1 < s_SpawnCount) {
+                        SpawnField(s_Cursor - 1, 0, s_SpawnChosen, sizeof(s_SpawnChosen));
+                        if (actors::ScanPercent() < 0 && actors::DropCount() == 0) {
+                            actors::StartScan();
+                            SetStatus("scanning drop slots, press A again when done");
+                        } else {
+                            int n = actors::SetDrops(s_SpawnChosen);
+                            Fmt f; f.S(s_SpawnChosen).S(" in ").I(n).S(" drops: break a pot");
+                            SetStatus(f.b);
+                        }
                     }
                     break;
                 case Page::Settings:
@@ -328,6 +394,21 @@ namespace oot::menu {
                 if (up) s_Cursor = (s_Cursor + count - 1) % count;
                 if (down) s_Cursor = (s_Cursor + 1) % count;
             }
+            if (s_Page == Page::Actors) {
+                if (Pressed(now, pad::R)) { actors::StartScan(); SetStatus("rescanning actors"); }
+                if (s_Cursor < s_ActorShown) {
+                    if (Pressed(now, pad::X)) SetStatus(actors::Delete(s_ActorList[s_Cursor].addr) ? "actor deleted" : "delete failed");
+                    if (Pressed(now, pad::Y)) {
+                        static bool s_FreezeNext = true;
+                        SetStatus(actors::Freeze(s_ActorList[s_Cursor].addr, s_FreezeNext) ? (s_FreezeNext ? "actor frozen" : "actor unfrozen") : "freeze failed");
+                        s_FreezeNext = !s_FreezeNext;
+                    }
+                }
+            }
+            if (s_Page == Page::Spawner && count) {
+                if (Pressed(now, pad::Right)) s_Cursor = (s_Cursor + 14) % count;
+                if (Pressed(now, pad::Left)) s_Cursor = (s_Cursor + count - 14 % count) % count;
+            }
             if (s_Page == Page::Tas) {
                 int nChoices = sizeof(RepeatChoices) / sizeof(RepeatChoices[0]);
                 if (Pressed(now, pad::Right)) { s_RepeatChoice = (s_RepeatChoice + 1) % nChoices; SaveSettings(); }
@@ -365,9 +446,11 @@ namespace oot::menu {
                 case Page::Main:
                     Item(row++, 0, "Link");
                     Item(row++, 1, "TAS");
-                    Item(row++, 2, "Watches");
-                    Item(row++, 3, "Settings");
-                    Item(row++, 4, "Close");
+                    Item(row++, 2, "Actors");
+                    Item(row++, 3, "Spawner");
+                    Item(row++, 4, "Watches");
+                    Item(row++, 5, "Settings");
+                    Item(row++, 6, "Close");
                     break;
                 case Page::Link: {
                     overlay::Put(1, row++, "Link", Yellow);
@@ -409,6 +492,37 @@ namespace oot::menu {
                     for (int i = 0; i < s_FileCount && row < overlay::Rows - 2; i++) {
                         Fmt f; f.S("play ").S(s_Files[i]);
                         Item(row++, 4 + i, f.b, Green);
+                    }
+                    break;
+                }
+                case Page::Actors: {
+                    Fmt t; t.S("Actors  A go to  X delete  Y freeze  R rescan");
+                    overlay::Put(1, row++, t.b, Yellow);
+                    if (actors::ScanPercent() >= 0) { Fmt f; f.S("scanning ").I(actors::ScanPercent()).S("%"); overlay::Put(2, row++, f.b, Gray); }
+                    s_ActorShown = actors::Nearest(s_ActorList, 14);
+                    for (int i = 0; i < s_ActorShown; i++) {
+                        Fmt a; a.F(s_ActorList[i].dist, 1).S("m  ").S(s_ActorList[i].name);
+                        Item(row++, i, a.b);
+                    }
+                    if (!s_ActorShown && actors::ScanPercent() < 0) overlay::Put(2, row++, "no actors found (R to rescan)", Gray);
+                    break;
+                }
+                case Page::Spawner: {
+                    Fmt t; t.S("Spawner  A set drops  Left/Right page  drops ").I(actors::DropCount());
+                    overlay::Put(1, row++, t.b, Yellow);
+                    if (s_SpawnCount <= 0) { overlay::Put(2, row++, "sd:/oottools/actors.txt missing", Red); Item(row++, 0, "Restore original drops"); break; }
+                    int first = s_Cursor - 6;
+                    if (first < 0) first = 0;
+                    if (first > s_SpawnCount + 1 - 14) first = s_SpawnCount + 1 - 14;
+                    if (first < 0) first = 0;
+                    for (int i = first; i < first + 14 && i <= s_SpawnCount; i++) {
+                        if (i == 0) { Item(row++, 0, "Restore original drops"); continue; }
+                        char name[40], eng[40];
+                        SpawnField(i - 1, 0, name, sizeof(name));
+                        SpawnField(i - 1, 1, eng, sizeof(eng));
+                        Fmt a; a.S(name);
+                        if (eng[0]) a.S("  (").S(eng).S(")");
+                        Item(row++, i, a.b);
                     }
                     break;
                 }
@@ -564,6 +678,7 @@ namespace oot::menu {
 
     void OnFrame() {
         game::PhysicsScanStep(32ull << 20);
+        actors::Step(32ull << 20);
         u64 now = pad::LatestReal().buttons;
         static u64 s_ComboPrev;
         static u64 s_ComboPrev2;
