@@ -223,6 +223,23 @@ class Game:
             out += [struct.unpack_from('<3h', b, 8 + 8 * i) for i in range(count)]
             if not count or len(out) >= total: return out
 
+    def ground_test(self, points, rays_per_frame=256, progress=None):
+        """Casts the void probe's ray straight down from 2 above each (x, y, z) on the game thread; returns the hit
+        height for each point (None = no hit). progress(done, total) is called while it runs."""
+        import math, time
+        points = list(points)[:32768]
+        for i in range(0, max(len(points), 1), 4096):
+            chunk = points[i:i + 4096]
+            self.call('void_map', struct.pack('<BIII', 4, i, rays_per_frame, 0) + b''.join(struct.pack('<3f', *q) for q in chunk))
+        out = []
+        while len(out) < len(points):
+            b = self.call('void_map', struct.pack('<BI', 5, len(out)))
+            total, done, count = struct.unpack_from('<III', b)
+            out += [None if math.isnan(v) else v for v in struct.unpack_from('<%df' % count, b, 12)]
+            if progress: progress(len(out), len(points))
+            if not count: time.sleep(0.2)
+        return out
+
     def tickwrite(self, entries):
         """entries: [(addr, u32 value, frames)], written on the game thread every game frame."""
         self.call('tickwrite', b''.join(struct.pack('<QII', a, v, n) for a, v, n in entries))

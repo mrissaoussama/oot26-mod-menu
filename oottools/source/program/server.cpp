@@ -360,6 +360,24 @@ namespace oot::server {
                         return Reply(Ok);
                     }
                     if (p[0] == 1) { voidmap::Stop(); return Reply(Ok); }
+                    if (p[0] == 4 && size >= 13 && (size - 13) % 12 == 0) {
+                        /* ground test: u32 first, u32 raysPerFrame, u32 pad, then f32 xyz points */
+                        u32 n = (size - 13) / 12;
+                        static float pts[MaxRead / 12 + 1][3];
+                        if (n > sizeof(pts) / 12) return Reply(BadArgs);
+                        memcpy(pts, p + 13, n * 12);
+                        return Reply(voidmap::AddDown(Get<u32>(p + 1), &pts[0][0], n, Get<u32>(p + 5)) ? Ok : BadArgs);
+                    }
+                    if (p[0] == 5 && size == 5) {
+                        /* ground test results from u32 first: u32 total, done, count, then f32 hit y (NaN = none) */
+                        u32 total = voidmap::DownTotal(), done = voidmap::DownDone(), first = Get<u32>(p + 1);
+                        constexpr u32 FitD = (TxSize - 32) / 4;
+                        u32 count = first < done ? (done - first < FitD ? done - first : FitD) : 0;
+                        static u8 dout[12 + FitD * 4];
+                        memcpy(dout, &total, 4); memcpy(dout + 4, &done, 4); memcpy(dout + 8, &count, 4);
+                        if (count) memcpy(dout + 12, voidmap::DownHits() + first, count * 4);
+                        return Reply(Ok, dout, 12 + count * 4);
+                    }
                     if (p[0] == 3 && size == 5) {
                         /* u32 first: u32 total, u32 count, then count x (s16 x, y, z, pad) */
                         u32 total = voidmap::VoxelCount(), first = Get<u32>(p + 1);

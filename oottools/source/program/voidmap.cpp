@@ -72,12 +72,12 @@ namespace oot::voidmap {
             s_DirReady = true;
         }
 
-        bool Cast(const float o[3], const float d[3], float hit[3]) {
+        bool Cast(const float o[3], const float d[3], float hit[3], float rayLength = RayLength) {
             const u64 m = mem::MainBase();
             reinterpret_cast<void (*)(void*)>(m + QueryCtor)(s_Query);
             memcpy(s_Query + 0x2C, o, 12);
             memcpy(s_Query + 0x458, d, 12);
-            float len = RayLength;
+            float len = rayLength;
             memcpy(s_Query + 0x464, &len, 4);
             s_Query[0x48] = 1;
             reinterpret_cast<bool (*)(void*)>(m + QueryCast)(s_Query);
@@ -91,6 +91,11 @@ namespace oot::voidmap {
             reinterpret_cast<void (*)(u64)>(*reinterpret_cast<const u64*>(vt + 0x18))(member);
             return ok;
         }
+
+        float s_DownPts[MaxDown][3];
+        float s_DownHit[MaxDown];
+        std::atomic<u32> s_DownTotal{0}, s_DownDone{0}, s_DownRays{256};
+        std::atomic<bool> s_DownBusy{false};
 
         void BeginSample() {
             s_Ray = 0;
@@ -112,6 +117,20 @@ namespace oot::voidmap {
 
     void Stop() { s_Req.store(2); }
 
+    bool AddDown(u32 first, const float* xyz, u32 count, u32 raysPerFrame) {
+        if (first + count > MaxDown) return false;
+        if (first == 0) { s_DownTotal.store(0); s_DownDone.store(0); }
+        s_DownBusy.store(true);
+        memcpy(s_DownPts[first], xyz, count * 12);
+        s_DownRays.store(raysPerFrame ? raysPerFrame : 256);
+        s_DownTotal.store(first + count);
+        s_DownBusy.store(false);
+        return true;
+    }
+    u32 DownTotal() { return s_DownTotal.load(); }
+    u32 DownDone() { return s_DownDone.load(); }
+    const float* DownHits() { return s_DownHit; }
+
     void Tick() {
         if (u32 req = s_Req.exchange(0)) {
             if (req == 2) { if (s_Status == Status::Running) s_Status = Status::Done; }
@@ -129,6 +148,16 @@ namespace oot::voidmap {
                 s_Status = Status::Running;
                 Line l; l << "[oottools] void map started, points "; l.Dec(s_Total);
             }
+        }
+        if (!s_DownBusy.load()) {
+            u32 total = s_DownTotal.load(), done = s_DownDone.load();
+            static const float Down[3] = {0, -1, 0};
+            for (u32 budget = s_DownRays.load(); budget && done < total; budget--, done++) {
+                float o[3] = {s_DownPts[done][0], s_DownPts[done][1] + 2.0f, s_DownPts[done][2]};
+                float h[3];
+                s_DownHit[done] = Cast(o, Down, h, 50.0f) ? h[1] : NAN;
+            }
+            s_DownDone.store(done);
         }
         if (s_Status != Status::Running) return;
         const float x0 = s_Grid.center[0] - s_Grid.step * float(s_Side - 1) / 2;

@@ -32,6 +32,16 @@ namespace oot::voidmap {
     u32 VoxelCount();
     const Voxel* Voxels();
 
+    /* Ground test: rays straight down (probe's ray, from 2 above each point). The viewer uses it to colour floors
+       by whether the probe sees them. Points are added from the server thread, cast on the game thread. */
+    constexpr u32 MaxDown = 1u << 15;
+    /* Clears the list when `first` is 0; returns false when the points do not fit. */
+    bool AddDown(u32 first, const float* xyz, u32 count, u32 raysPerFrame);
+    u32 DownTotal();
+    u32 DownDone();
+    /* Hit height of each ray, NaN = no hit. */
+    const float* DownHits();
+
     Status GetStatus();
     u32 Done();
     u32 Total();
