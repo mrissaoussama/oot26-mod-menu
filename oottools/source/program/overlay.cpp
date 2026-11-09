@@ -34,6 +34,8 @@ namespace oot::overlay {
         s32 (*TextureGetFormat)(const void*);
         s32 (*TextureGetWidth)(const void*);
         s32 (*TextureGetHeight)(const void*);
+        u64 (*CmdGetCommandMemoryFree)(const void*);
+        u64 (*CmdGetControlMemoryFree)(const void*);
         using SetTexturesFn = void (*)(void*, s32, void* const*);
         SetTexturesFn s_RealSetTextures;
 
@@ -51,6 +53,30 @@ namespace oot::overlay {
         alignas(0x1000) u8 s_CmdMem[CmdBytes];
         alignas(0x1000) u8 s_CtrlMem[CtrlBytes];
         Opaque s_PixelPoolBuilder, s_PixelPool, s_CmdPoolBuilder, s_CmdPool, s_Cmd;
+
+        /* Wire lines: one solid block per palette color, copied in runs by a command buffer recorded
+           every present into one of three command memory slices. */
+        constexpr int MaxThick = 4;
+        constexpr int SolidPx = 2560 * MaxThick;
+        constexpr u64 SolidBytes = u64(SolidPx) * MaxBpp;
+        constexpr u64 SolidPoolBytes = (SolidBytes * WireColors + 0xFFF) & ~0xFFFull;
+        constexpr int DynSlices = 3;
+        constexpr u64 DynCmdBytes = 0x80000;
+        constexpr u64 DynCtrlBytes = 0x10000;
+        constexpr int MaxWire = 4000;
+        alignas(0x1000) u8 s_SolidMem[SolidPoolBytes];
+        alignas(0x1000) u8 s_DynCmdMem[DynCmdBytes * DynSlices];
+        alignas(0x1000) u8 s_DynCtrlMem[DynCtrlBytes * DynSlices];
+        Opaque s_SolidPoolBuilder, s_SolidPool, s_DynPoolBuilder, s_DynPool, s_DynCmd;
+        struct WireRect { s16 x, y, w, h; u8 color; };
+        WireRect s_Wire[MaxWire];
+        int s_WireCount;
+        int s_WireDrawn;
+        int s_Thick = 2;
+        u32 s_Palette[WireColors];
+        bool s_PaletteDirty = true;
+        u32 s_DynFrame;
+        bool s_DynLogged;
 
         void* s_Textures[MaxTextures];
         std::atomic<int> s_TextureCount{0};
@@ -118,6 +144,11 @@ namespace oot::overlay {
                    Load(TextureGetHeight, "nvnTextureGetHeight");
         }
 
+        void LoadOptionalProcs() {
+            Load(CmdGetCommandMemoryFree, "nvnCommandBufferGetCommandMemoryFree");
+            Load(CmdGetControlMemoryFree, "nvnCommandBufferGetControlMemoryFree");
+        }
+
         bool InitPool(Opaque& builder, Opaque& pool, void* storage, u64 size) {
             PoolBuilderSetDefaults(&builder);
             PoolBuilderSetDevice(&builder, s_Device);
@@ -155,6 +186,10 @@ namespace oot::overlay {
             if (!CmdInitialize(&s_Cmd, s_Device)) return Fail(6);
             CmdAddCommandMemory(&s_Cmd, &s_CmdPool, 0, CmdBytes);
             CmdAddControlMemory(&s_Cmd, s_CtrlMem, CtrlBytes);
+            LoadOptionalProcs();
+            if (!InitPool(s_SolidPoolBuilder, s_SolidPool, s_SolidMem, SolidPoolBytes)) return Fail(7);
+            if (!InitPool(s_DynPoolBuilder, s_DynPool, s_DynCmdMem, DynCmdBytes * DynSlices)) return Fail(8);
+            if (!CmdInitialize(&s_DynCmd, s_Device)) return Fail(9);
             s_State.store(1);
             Line l; l << "[oottools] overlay ready";
             return true;
@@ -274,6 +309,39 @@ namespace oot::overlay {
             }
         }
 
+        void FillSolids() {
+            for (int c = 0; c < WireColors; c++) {
+                u8* base = s_SolidMem + u64(c) * SolidBytes;
+                for (int i = 0; i < SolidPx; i++) PutPixel(base, i, s_Palette[c]);
+            }
+            s_PaletteDirty = false;
+        }
+
+        void SubmitWire(void* queue, void* texture) {
+            if (s_PaletteDirty) FillSolids();
+            u32 slice = s_DynFrame++ % DynSlices;
+            CmdAddCommandMemory(&s_DynCmd, &s_DynPool, slice * DynCmdBytes, DynCmdBytes);
+            CmdAddControlMemory(&s_DynCmd, s_DynCtrlMem + slice * DynCtrlBytes, DynCtrlBytes);
+            CmdBeginRecording(&s_DynCmd);
+            BufferAddress solid = PoolGetBufferAddress(&s_SolidPool);
+            int n = 0;
+            for (; n < s_WireCount; n++) {
+                if ((n & 31) == 0 && CmdGetCommandMemoryFree && CmdGetControlMemoryFree &&
+                    (CmdGetCommandMemoryFree(&s_DynCmd) < 0x2000 || CmdGetControlMemoryFree(&s_DynCmd) < 0x400)) break;
+                const WireRect& r = s_Wire[n];
+                CopyRegion region{r.x, r.y, 0, r.w, r.h, 1};
+                CmdCopyBufferToTexture(&s_DynCmd, solid + u64(r.color) * SolidBytes, texture, nullptr, &region, 0);
+            }
+            if (!s_DynLogged && n > 16 && CmdGetCommandMemoryFree && CmdGetControlMemoryFree) {
+                s_DynLogged = true;
+                Line l; l << "[oottools] wire: "; l.Dec(n) << " rects, command memory left "; l.Hex(CmdGetCommandMemoryFree(&s_DynCmd));
+                l << " control left "; l.Hex(CmdGetControlMemoryFree(&s_DynCmd));
+            }
+            s_WireDrawn = n;
+            CommandHandle h = CmdEndRecording(&s_DynCmd);
+            QueueSubmitCommands(queue, 1, &h);
+        }
+
         void SetTexturesHook(void* builder, s32 count, void* const* textures) {
             int n = count < MaxTextures ? count : MaxTextures;
             for (int i = 0; i < n; i++) s_Textures[i] = textures[i];
@@ -305,12 +373,16 @@ namespace oot::overlay {
     void BeforePresent(void* queue, void* window, int index) {
         s_Presents++;
         bool full = s_Visible.load();
-        if (!full && !s_Hud.load()) return;
+        bool wire = s_WireCount > 0;
+        if (!full && !s_Hud.load() && !wire) { s_WireDrawn = 0; return; }
         u32 st = s_State.load();
         if (st == 2) return;
         if (st == 0 && !Init()) return;
         if (s_RecordedGeneration != s_TexturesGeneration.load()) Record();
         if (index < 0 || index >= s_TextureCount.load()) return;
+        if (wire) SubmitWire(queue, s_Textures[index]);
+        else s_WireDrawn = 0;
+        if (!full && !s_Hud.load()) return;
         int rows = full ? Rows : s_HudRowsWanted.load();
         if (!full && !EnsureHud(rows, s_HudCornerWanted.load())) return;
         if (s_Dirty.exchange(false)) { Render(rows); RenderPrims(rows); }
@@ -375,6 +447,65 @@ namespace oot::overlay {
         if (row < 0 || row >= Rows) return;
         s_RowBg[row] = color;
         s_Dirty.store(true);
+    }
+
+    void SetWireColor(int index, u32 rgba) {
+        if (index < 0 || index >= WireColors || s_Palette[index] == rgba) return;
+        s_Palette[index] = rgba;
+        s_PaletteDirty = true;
+    }
+
+    void WireClear() { s_WireCount = 0; }
+
+    int ScreenWidth() { return int(s_Width); }
+    int ScreenHeight() { return int(s_Height); }
+    int WireRects() { return s_WireDrawn; }
+    void SetWireThickness(int px) { s_Thick = px < 1 ? 1 : px > MaxThick ? MaxThick : px; }
+
+    void WireBox(int x, int y, int w, int h, int color) {
+        int W = s_Width ? int(s_Width) : 2560, H = s_Height ? int(s_Height) : 1440;
+        if (x < 0) { w += x; x = 0; }
+        if (y < 0) { h += y; y = 0; }
+        if (x + w > W) w = W - x;
+        if (y + h > H) h = H - y;
+        if (w <= 0 || h <= 0 || s_WireCount >= MaxWire) return;
+        if (u64(w) * h > u64(SolidPx)) return;
+        s_Wire[s_WireCount++] = WireRect{s16(x), s16(y), s16(w), s16(h), u8(color)};
+    }
+
+    void WireLine(float x0, float y0, float x1, float y1, int color) {
+        float W = s_Width ? float(s_Width) : 2560.0f, H = s_Height ? float(s_Height) : 1440.0f;
+        /* Liang-Barsky clip to the screen. */
+        float t0 = 0, t1 = 1, dx = x1 - x0, dy = y1 - y0;
+        float p[4] = {-dx, dx, -dy, dy}, q[4] = {x0, W - 1 - x0, y0, H - 1 - y0};
+        for (int i = 0; i < 4; i++) {
+            if (p[i] == 0) { if (q[i] < 0) return; continue; }
+            float t = q[i] / p[i];
+            if (p[i] < 0) { if (t > t1) return; if (t > t0) t0 = t; }
+            else { if (t < t0) return; if (t < t1) t1 = t; }
+        }
+        float ax = x0 + t0 * dx, ay = y0 + t0 * dy, bx = x0 + t1 * dx, by = y0 + t1 * dy;
+        /* Bresenham on a grid of thickness-sized cells; cells on one row (or column) become one copy. */
+        int T = s_Thick;
+        int gx0 = int(ax) / T, gy0 = int(ay) / T, gx1 = int(bx) / T, gy1 = int(by) / T;
+        int adx = gx1 > gx0 ? gx1 - gx0 : gx0 - gx1, ady = gy1 > gy0 ? gy1 - gy0 : gy0 - gy1;
+        int sx = gx0 < gx1 ? 1 : -1, sy = gy0 < gy1 ? 1 : -1;
+        bool xMajor = adx >= ady;
+        int err = adx - ady, x = gx0, y = gy0, rx = x, ry = y;
+        auto emit = [&](int ex, int ey) {
+            int lx = rx < ex ? rx : ex, ly = ry < ey ? ry : ey;
+            int w = (rx > ex ? rx - ex : ex - rx) + 1, h = (ry > ey ? ry - ey : ey - ry) + 1;
+            WireBox(lx * T, ly * T, w * T, h * T, color);
+        };
+        while (!(x == gx1 && y == gy1)) {
+            int e2 = 2 * err, nx = x, ny = y;
+            if (e2 > -ady) { err -= ady; nx += sx; }
+            if (e2 < adx) { err += adx; ny += sy; }
+            if (xMajor ? ny != y : nx != x) { emit(x, y); rx = nx; ry = ny; }
+            x = nx; y = ny;
+            if (s_WireCount >= MaxWire) return;
+        }
+        emit(x, y);
     }
 
     Info GetInfo() {

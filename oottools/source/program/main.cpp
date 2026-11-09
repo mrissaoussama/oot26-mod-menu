@@ -5,6 +5,8 @@
 #include "menu.hpp"
 #include "overlay.hpp"
 #include "control.hpp"
+#include "freecam.hpp"
+#include "collview.hpp"
 #include <atomic>
 
 extern "C" void* nvnBootstrapLoader(const char*);
@@ -35,6 +37,7 @@ namespace oot {
         s_Frames.fetch_add(1);
         pad::OnFrame();
         menu::OnFrame();
+        collview::OnFrame();
         server::OnFrame();
         overlay::BeforePresent(queue, window, index);
         s_RealPresent(queue, window, index);
@@ -74,6 +77,7 @@ extern "C" void exl_main(void* x0, void* x1) {
     { oot::Line l; l << "[oottools] loaded, main at "; l.Hex(exl::util::GetMainModuleInfo().m_Total.m_Start); }
     exl::hook::Initialize();
     oot::pad::InstallHooks();
+    oot::freecam::InstallHooks();
     BootstrapHook::InstallAtFuncPtr(nvnBootstrapLoader);
     oot::probe::Install();
     { oot::Line l; l << "[oottools] hooks installed"; }

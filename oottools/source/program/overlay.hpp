@@ -33,6 +33,20 @@ namespace oot::overlay {
     void Put(int col, int row, const char* text, u32 color = 0xFFFFFFFF);
     void Highlight(int row, u32 color);
 
+    /* Lines drawn straight onto the game picture (window texture pixels), as runs of small solid
+       copies; there is no blending. Colors come from a palette set once. Wire lines are kept until
+       WireClear and drawn on every present, under the menu and HUD. */
+    constexpr int WireColors = 24;
+    void SetWireColor(int index, u32 rgba);
+    void WireClear();
+    void WireLine(float x0, float y0, float x1, float y1, int color);
+    void WireBox(int x, int y, int w, int h, int color);
+    /* Window size in pixels (0 until the window textures are known), and rects used last present. */
+    int ScreenWidth();
+    int ScreenHeight();
+    int WireRects();
+    void SetWireThickness(int px);
+
     /* Diagnostics for the server. */
     struct Info {
         u32 state;         /* 0 not started, 1 ready, 2 failed */

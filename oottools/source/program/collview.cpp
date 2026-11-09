@@ -1,0 +1,187 @@
+#include "collview.hpp"
+#include "overlay.hpp"
+#include "freecam.hpp"
+#include "gamedata.hpp"
+#include "game.hpp"
+#include "sdfs.hpp"
+#include "log.hpp"
+#include <cstring>
+
+namespace oot::collview {
+
+    namespace {
+        void Copy(char* dst, const char* src, int size) {
+            int i = 0;
+            for (; i < size - 1 && src[i]; i++) dst[i] = src[i];
+            dst[i] = 0;
+        }
+
+        constexpr const char* Path = "sd:/oottools/geom.bin";
+        constexpr int MaxMaps = 128;
+        constexpr int MaxEdges = 24576;
+
+        struct MapEntry { char name[48]; u32 offset; u32 count; };
+        struct Edge { float a[3]; float b[3]; u8 kind; u8 pad[3]; };
+        static_assert(sizeof(MapEntry) == 56 && sizeof(Edge) == 28);
+
+        MapEntry s_Index[MaxMaps];
+        int s_MapCount = -2; /* -2 not read, -1 missing */
+        Edge s_Edges[MaxEdges];
+        int s_EdgeCount = -1;
+        char s_Map[64];
+        char s_LoadedMap[64];
+        u32 s_Frame;
+        int s_Drawn;
+        bool s_Enabled;
+        bool s_WasDrawing;
+        u32 s_Mask = (1u << Player) | (1u << Object) | (1u << Void) | (1u << NoRespawn) | (1u << Loading) | (1u << Climb) | (1u << Push);
+        float s_Range = 40.0f;
+        int s_Thick = 2;
+
+        constexpr u32 Bright[KindCount] = {
+            0xFFFFE000, 0xFFFF40A0, 0xFFC0C0C0, 0xFF2020FF, 0xFF0080FF, 0xFF00FFFF,
+            0xFF40FF40, 0xFFFF6020, 0xFFA0FFA0, 0xFFC080FF, 0xFFC0C000,
+        };
+        constexpr const char* Names[KindCount] = {
+            "walls (Link)", "walls (enemies)", "objects", "void", "no respawn", "loading zones",
+            "climb", "push walls", "safe path", "events", "whirlpools",
+        };
+
+        u32 Dim(u32 c) { return 0xFF000000 | ((c >> 1) & 0x007F7F7F); }
+
+        bool ReadIndex() {
+            if (s_MapCount != -2) return s_MapCount > 0;
+            struct { char magic[4]; u32 version, maps; } h{};
+            if (sdfs::ReadAt(Path, 0, &h, sizeof(h)) != sizeof(h) || memcmp(h.magic, "OTGM", 4) != 0 || h.version != 1) {
+                s_MapCount = -1;
+                Line l; l << "[oottools] collview: " << Path << " missing or invalid";
+                return false;
+            }
+            int n = h.maps < u32(MaxMaps) ? int(h.maps) : MaxMaps;
+            if (sdfs::ReadAt(Path, sizeof(h), s_Index, u64(n) * sizeof(MapEntry)) != s64(n * sizeof(MapEntry))) { s_MapCount = -1; return false; }
+            s_MapCount = n;
+            return true;
+        }
+
+        void LoadMap() {
+            Copy(s_LoadedMap, s_Map, sizeof(s_LoadedMap));
+            s_EdgeCount = 0;
+            if (!ReadIndex()) { s_EdgeCount = -1; return; }
+            for (int i = 0; i < s_MapCount; i++) {
+                if (strncmp(s_Index[i].name, s_Map, sizeof(s_Index[i].name)) != 0) continue;
+                u32 n = s_Index[i].count < u32(MaxEdges) ? s_Index[i].count : u32(MaxEdges);
+                s64 got = sdfs::ReadAt(Path, s_Index[i].offset, s_Edges, u64(n) * sizeof(Edge));
+                s_EdgeCount = got > 0 ? int(got / sizeof(Edge)) : 0;
+                break;
+            }
+            Line l; l << "[oottools] collview: map " << s_Map << " edges "; l.Dec(s_EdgeCount);
+        }
+
+        void SetPalette() {
+            for (int k = 0; k < KindCount; k++) {
+                overlay::SetWireColor(k * 2, Bright[k]);
+                overlay::SetWireColor(k * 2 + 1, Dim(Bright[k]));
+            }
+        }
+
+        struct Proj {
+            float m[12];
+            float sx, sy;  /* 1/(tan*aspect), 1/tan */
+            float W, H;
+            void View(const float p[3], float v[3]) const {
+                for (int r = 0; r < 3; r++) v[r] = m[r * 4] * p[0] + m[r * 4 + 1] * p[1] + m[r * 4 + 2] * p[2] + m[r * 4 + 3];
+            }
+            void Screen(const float v[3], float& x, float& y) const {
+                float iz = 1.0f / -v[2];
+                x = W * 0.5f * (1 + v[0] * iz * sx);
+                y = H * 0.5f * (1 - v[1] * iz * sy);
+            }
+        };
+
+        void DrawEdge(const Proj& P, const float a[3], const float b[3], int color) {
+            constexpr float Near = 0.1f;
+            float va[3], vb[3];
+            P.View(a, va);
+            P.View(b, vb);
+            bool ina = -va[2] > Near, inb = -vb[2] > Near;
+            if (!ina && !inb) return;
+            if (!ina || !inb) {
+                float t = (-Near - va[2]) / (vb[2] - va[2]);
+                float c[3] = {va[0] + (vb[0] - va[0]) * t, va[1] + (vb[1] - va[1]) * t, -Near};
+                if (!ina) memcpy(va, c, sizeof(c)); else memcpy(vb, c, sizeof(c));
+            }
+            float x0, y0, x1, y1;
+            P.Screen(va, x0, y0);
+            P.Screen(vb, x1, y1);
+            const float lim = 1e5f;
+            if (x0 < -lim || x0 > lim || y0 < -lim || y0 > lim || x1 < -lim || x1 > lim || y1 < -lim || y1 > lim) return;
+            overlay::WireLine(x0, y0, x1, y1, color);
+            s_Drawn++;
+        }
+    }
+
+    const char* KindName(int k) { return k >= 0 && k < KindCount ? Names[k] : "?"; }
+    void SetEnabled(bool on) { s_Enabled = on; }
+    bool Enabled() { return s_Enabled; }
+    void SetKindMask(u32 mask) { s_Mask = mask; }
+    u32 KindMask() { return s_Mask; }
+    void SetRange(float r) { s_Range = r < 5 ? 5 : r > 200 ? 200 : r; }
+    float Range() { return s_Range; }
+    void SetThickness(int px) { s_Thick = px < 1 ? 1 : px > 4 ? 4 : px; }
+    int Thickness() { return s_Thick; }
+    const char* Map() { return s_Map; }
+    int Loaded() { return s_MapCount == -1 ? -1 : s_EdgeCount; }
+    int Drawn() { return s_Drawn; }
+
+    void OnFrame() {
+        if (!s_Enabled) {
+            if (s_WasDrawing) { overlay::WireClear(); s_WasDrawing = false; }
+            s_Drawn = 0;
+            return;
+        }
+        s_WasDrawing = true;
+        overlay::WireClear();
+        s_Drawn = 0;
+        if ((s_Frame++ % 30) == 0) {
+            char m[64];
+            if (gamedata::GetString(gamedata::StrMap, m, sizeof(m))) Copy(s_Map, m, sizeof(s_Map));
+        }
+        if (s_Map[0] && strncmp(s_Map, s_LoadedMap, sizeof(s_Map)) != 0) LoadMap();
+        if (s_EdgeCount <= 0) return;
+        freecam::View v;
+        if (!freecam::ReadView(&v)) return;
+        Proj P;
+        memcpy(P.m, v.m, sizeof(P.m));
+        float h = v.fovy * 0.5f, h2 = h * h;
+        float tanHalf = h * (1 + h2 / 3 + h2 * h2 * 2 / 15 + h2 * h2 * h2 * 17 / 315);
+        P.sy = 1.0f / tanHalf;
+        P.sx = P.sy / v.aspect;
+        P.W = overlay::ScreenWidth() ? float(overlay::ScreenWidth()) : 2560.0f;
+        P.H = overlay::ScreenHeight() ? float(overlay::ScreenHeight()) : 1440.0f;
+        overlay::SetWireThickness(s_Thick);
+        SetPalette();
+        float center[3];
+        if (!freecam::Eye(center)) {
+            auto li = game::ReadLink();
+            if (!li.valid) return;
+            memcpy(center, li.pos, sizeof(center));
+        }
+        float r2 = s_Range * s_Range, half2 = r2 * 0.25f;
+        for (int i = 0; i < s_EdgeCount; i++) {
+            const Edge& e = s_Edges[i];
+            if (!(s_Mask & (1u << e.kind))) continue;
+            float d2 = 1e30f;
+            for (int k = 0; k < 3; k++) {
+                const float* p = k == 0 ? e.a : k == 1 ? e.b : nullptr;
+                float q[3];
+                if (!p) { for (int j = 0; j < 3; j++) q[j] = (e.a[j] + e.b[j]) * 0.5f; p = q; }
+                float dx = p[0] - center[0], dy = p[1] - center[1], dz = p[2] - center[2];
+                float d = dx * dx + dy * dy + dz * dz;
+                if (d < d2) d2 = d;
+            }
+            if (d2 > r2) continue;
+            DrawEdge(P, e.a, e.b, e.kind * 2 + (d2 > half2 ? 1 : 0));
+        }
+    }
+
+}

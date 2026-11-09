@@ -48,6 +48,21 @@ namespace oot::sdfs {
         return result;
     }
 
+    s64 ReadAt(const char* path, u64 offset, void* buf, u64 size) {
+        if (!Ready()) return -1;
+        nn::fs::FileHandle h{};
+        if (R_FAILED(nn::fs::OpenFile(&h, path, nn::fs::OpenMode_Read))) return -1;
+        long fileSize = 0;
+        s64 result = -1;
+        if (R_SUCCEEDED(nn::fs::GetFileSize(&fileSize, h)) && offset <= static_cast<u64>(fileSize)) {
+            u64 left = static_cast<u64>(fileSize) - offset;
+            u64 n = left < size ? left : size;
+            if (R_SUCCEEDED(nn::fs::ReadFile(h, static_cast<s64>(offset), buf, n))) result = static_cast<s64>(n);
+        }
+        nn::fs::CloseFile(h);
+        return result;
+    }
+
     bool WriteAll(const char* path, const void* data, u64 size) {
         if (!Ready()) return false;
         nn::fs::DeleteFile(path);

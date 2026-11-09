@@ -11,6 +11,8 @@
 #include "actors.hpp"
 #include "collision.hpp"
 #include "lists.hpp"
+#include "freecam.hpp"
+#include "collview.hpp"
 #include <cstring>
 
 namespace oot::menu {
@@ -24,7 +26,7 @@ namespace oot::menu {
         int s_Combo;
         u64 OpenCombo() { return Combos[s_Combo].hold | pad::Down; }
 
-        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags };
+        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View };
 
         bool s_Open;
         bool s_PendingRecord;
@@ -42,6 +44,11 @@ namespace oot::menu {
         /* Collision page. */
         collision::Piece s_CollList[12];
         int s_CollShown;
+
+        /* Collision view page. */
+        enum ViewItem { ViewOn, ViewRange, ViewWidth, ViewKind0, ViewPieces = ViewKind0 + collview::KindCount, ViewItems };
+        constexpr int Ranges[] = {20, 40, 80, 150};
+        u64 s_FcPrev;
 
         /* HUD pins. */
         enum Pin : u32 { PinInputs = 1, PinPos = 2, PinVel = 4, PinHealth = 8, PinFrame = 16 };
@@ -116,7 +123,8 @@ namespace oot::menu {
 
         int ItemCount() {
             switch (s_Page) {
-                case Page::Main: return 9;
+                case Page::Main: return 10;
+                case Page::View: return ViewItems;
                 case Page::Collision: return s_CollShown > 0 ? s_CollShown : 1;
                 case Page::Settings: return SetItems;
                 case Page::Tas: return 4 + (s_FileCount > 0 ? s_FileCount : 0);
@@ -140,6 +148,10 @@ namespace oot::menu {
             settings::SetFloat("air_launch", s_Air.launchSpeed);
             settings::SetFloat("air_gravity", s_Air.gravityPerFrame);
             settings::SetFloat("air_steer_speed", s_Air.steerSpeed);
+            settings::SetInt("view", collview::Enabled());
+            settings::SetInt("view_mask", int(collview::KindMask()));
+            settings::SetInt("view_range", int(collview::Range()));
+            settings::SetInt("view_width", collview::Thickness());
             for (int i = 0; i < Slots; i++) {
                 if (!s_SlotUsed[i]) continue;
                 char key[8] = {'p', 'o', 's', char('1' + i), 0};
@@ -175,6 +187,10 @@ namespace oot::menu {
             s_Air.launchSpeed = settings::GetFloat("air_launch", 4.5f);
             s_Air.gravityPerFrame = settings::GetFloat("air_gravity", 0.93f);
             s_Air.steerSpeed = settings::GetFloat("air_steer_speed", 4.0f);
+            collview::SetEnabled(settings::GetInt("view", 0));
+            collview::SetKindMask(u32(settings::GetInt("view_mask", int(collview::KindMask()))));
+            collview::SetRange(float(settings::GetInt("view_range", 40)));
+            collview::SetThickness(settings::GetInt("view_width", 2));
             for (int i = 0; i < Slots; i++) {
                 char key[8] = {'p', 'o', 's', char('1' + i), 0};
                 const char* v = settings::Get(key);
@@ -224,9 +240,10 @@ namespace oot::menu {
                     else if (s_Cursor == 2) Enter(Page::Actors);
                     else if (s_Cursor == 3) Enter(Page::Spawner);
                     else if (s_Cursor == 4) Enter(Page::Flags);
-                    else if (s_Cursor == 5) Enter(Page::Collision);
-                    else if (s_Cursor == 6) Enter(Page::Watches);
-                    else if (s_Cursor == 7) Enter(Page::Settings);
+                    else if (s_Cursor == 5) Enter(Page::View);
+                    else if (s_Cursor == 6) { freecam::SetActive(!freecam::Active()); SetStatus(freecam::Status()); if (freecam::Active()) Toggle(); }
+                    else if (s_Cursor == 7) Enter(Page::Watches);
+                    else if (s_Cursor == 8) Enter(Page::Settings);
                     else Toggle();
                     break;
                 case Page::Tas:
@@ -261,6 +278,17 @@ namespace oot::menu {
                         else s.S("load failed: ").S(s_Files[i]);
                         SetStatus(s.b);
                     }
+                    break;
+                case Page::View:
+                    if (s_Cursor == ViewOn) collview::SetEnabled(!collview::Enabled());
+                    else if (s_Cursor == ViewRange) {
+                        int n = sizeof(Ranges) / sizeof(Ranges[0]), i = 0;
+                        while (i < n && Ranges[i] <= int(collview::Range())) i++;
+                        collview::SetRange(float(Ranges[i % n]));
+                    } else if (s_Cursor == ViewWidth) collview::SetThickness(collview::Thickness() % 4 + 1);
+                    else if (s_Cursor == ViewPieces) { Enter(Page::Collision); break; }
+                    else collview::SetKindMask(collview::KindMask() ^ (1u << (s_Cursor - ViewKind0)));
+                    SaveSettings();
                     break;
                 case Page::Collision:
                     if (s_Cursor < s_CollShown) SetStatus(collision::Toggle(s_CollList[s_Cursor].rec) ? "toggled (move Link to wake physics)" : "toggle failed");
@@ -329,6 +357,7 @@ namespace oot::menu {
 
         void Back() {
             if (s_Page == Page::Main) Toggle();
+            else if (s_Page == Page::Collision) Enter(Page::View);
             else Enter(Page::Main);
         }
 
@@ -406,10 +435,11 @@ namespace oot::menu {
                     Item(row++, 2, "Actors");
                     Item(row++, 3, "Spawner");
                     Item(row++, 4, "Flags");
-                    Item(row++, 5, "Collision");
-                    Item(row++, 6, "Watches");
-                    Item(row++, 7, "Settings");
-                    Item(row++, 8, "Close");
+                    Item(row++, 5, "Collision view");
+                    Item(row++, 6, freecam::Active() ? "Freecam: ON" : "Freecam", freecam::Active() ? Green : White);
+                    Item(row++, 7, "Watches");
+                    Item(row++, 8, "Settings");
+                    Item(row++, 9, "Close");
                     break;
                 case Page::Link: {
                     overlay::Put(1, row++, "Link", Yellow);
@@ -457,6 +487,29 @@ namespace oot::menu {
                 case Page::Actors: lists::Draw(lists::Kind::Actors, row); break;
                 case Page::Spawner: lists::Draw(lists::Kind::Spawner, row); break;
                 case Page::Flags: lists::Draw(lists::Kind::Flags, row); break;
+                case Page::View: {
+                    overlay::Put(1, row++, "Collision view (drawn over the game)", Yellow);
+                    {
+                        Fmt m; m.S("map ").S(collview::Map()[0] ? collview::Map() : "?");
+                        if (collview::Loaded() < 0) m.S("  geom.bin missing");
+                        else m.S("  edges ").I(collview::Loaded()).S("  drawn ").I(collview::Drawn()).S("  rects ").I(overlay::WireRects());
+                        overlay::Put(2, row++, m.b, Gray);
+                    }
+                    Item(row++, ViewOn, collview::Enabled() ? "Show: ON" : "Show: off", collview::Enabled() ? Green : White);
+                    Fmt r; r.S("Range: ").I(int(collview::Range())).S(" units around Link (camera in freecam)"); Item(row++, ViewRange, r.b);
+                    Fmt w; w.S("Line width: ").I(collview::Thickness()); Item(row++, ViewWidth, w.b);
+                    static constexpr u32 KindColors[collview::KindCount] = {
+                        0xFFFFE000, 0xFFFF40A0, 0xFFC0C0C0, 0xFF2020FF, 0xFF0080FF, 0xFF00FFFF,
+                        0xFF40FF40, 0xFFFF6020, 0xFFA0FFA0, 0xFFC080FF, 0xFFC0C000,
+                    };
+                    for (int k = 0; k < collview::KindCount; k++) {
+                        bool on = collview::KindMask() & (1u << k);
+                        Fmt f; f.S(on ? "[x] " : "[ ] ").S(collview::KindName(k));
+                        Item(row++, ViewKind0 + k, f.b, on ? KindColors[k] : Gray);
+                    }
+                    Item(row++, ViewPieces, "Collision pieces (switch off / restore)...");
+                    break;
+                }
                 case Page::Collision: {
                     overlay::Put(1, row++, "Collision  A toggle  X off <5m  Y restore  R scan", Yellow);
                     if (collision::ScanPercent() >= 0) { Fmt f; f.S("scanning ").I(collision::ScanPercent()).S("%"); overlay::Put(2, row++, f.b, Gray); }
@@ -585,6 +638,9 @@ namespace oot::menu {
             a.S(" L ").I(e.lx / 328).S(",").I(e.ly / 328);
             line(a.b, Yellow);
         }
+        if (freecam::Active()) {
+            line(freecam::LinkControl() ? "FREECAM  Link control  ZL+ZR+Y camera" : "FREECAM  A put Link  X to Link  Y Link  B exit", 0xFF40FF40);
+        }
         if ((s_Pins & PinFrame) || control::Paused()) {
             Fmt f; f.S("f ").I(GetFrame());
             if (pad::GetTasState() == pad::TasState::Playing) f.S("  TAS ").I(pad::GetTasFrame()).S("/").I(pad::GetTasLength());
@@ -667,7 +723,13 @@ namespace oot::menu {
                 if (pad::PlayFile(s_LastFile, delay) <= 0) s_RepeatsLeft = 0;
             }
             s_WasPlaying = playing || pad::StartPending();
-            bool hud = s_Hud || control::Paused();
+            {
+                auto real = pad::LatestReal();
+                bool block = freecam::OnFrame(real.buttons, s_FcPrev, real.lx, real.ly, real.rx, real.ry);
+                s_FcPrev = real.buttons;
+                pad::SetBlocked(block);
+            }
+            bool hud = s_Hud || control::Paused() || freecam::Active();
             overlay::ShowHud(hud);
             if (hud) DrawHud();
             auto eff = pad::Effective();

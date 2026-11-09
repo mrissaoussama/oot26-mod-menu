@@ -16,6 +16,12 @@ namespace oot::gamedata {
     bool Get(Kind k, u32 hash, u32* value);
     bool Set(Kind k, u32 hash, u32 value);
 
+    /* GameData String64 fields (PracticeROM: anchor DA89611D1F000000, first value at +0x207C, stride 0x108).
+       Index 0x1F is the current map ("HyruleField_Child"), 0x22 the next map, 0x23 the spawn point. */
+    constexpr int StrMap = 0x1F, StrNextMap = 0x22, StrSpawn = 0x23;
+    bool GetString(int index, char* out, int max);
+    bool SetString(int index, const char* value);
+
     /* Kind from the type name used in flags.txt ("Bool", "Int", "Float", "Enum"); KindCount if unknown. */
     Kind KindFromName(const char* name);
 
