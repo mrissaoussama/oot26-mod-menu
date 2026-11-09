@@ -5,6 +5,8 @@
 #include "menu.hpp"
 #include "freecam.hpp"
 #include "spawn.hpp"
+#include "anchorprobe.hpp"
+#include "abyss.hpp"
 #include "overlay.hpp"
 #include "game.hpp"
 #include "control.hpp"
@@ -40,7 +42,7 @@ namespace oot::server {
 
         enum Cmd : u8 { Ping = 1, Read = 2, Write = 3, Status = 4, TasLoad = 5, TasPlay = 6, TasStop = 7, Pad = 8,
                        Batch = 9, Scan = 10, RecStart = 11, RecStop = 12, PlayFile = 13, Menu = 14, OverlayInfo = 15, Link = 16,
-                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21, PatternSearch = 22, Air = 23, PhysicsList = 24, Freecam = 25, Spawn = 26, Toggle = 27, TickWrite = 28 };
+                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21, PatternSearch = 22, Air = 23, PhysicsList = 24, Freecam = 25, Spawn = 26, Toggle = 27, TickWrite = 28, AnchorProbe = 29 };
         enum Result : u8 { Ok = 0, BadCommand = 1, BadArgs = 2, BadAddress = 3 };
 
         s32 s_Listen = -1;
@@ -330,6 +332,19 @@ namespace oot::server {
                     }
                     auto d = freecam::GetDebug();
                     return Reply(Ok, &d, sizeof(d));
+                }
+                case AnchorProbe: {
+                    /* u32 calls, u32 moves, u64 flags, f32 point[3], u8 moved, u8 checkOff, u16 pad, f32 radius, f32 sideways,
+                       f32 link[3], u32 abyssCount, u32 abyssBlocked */
+                    struct Out { u32 calls, moves; u64 flags; float point[3]; u8 moved, checkOff; u16 pad; float radius, sideways; float link[3]; u32 abyss, blocked; } o{};
+                    const auto& st = anchorprobe::Last();
+                    o.calls = anchorprobe::Calls(); o.moves = anchorprobe::Moves(); o.flags = st.flags;
+                    for (int i = 0; i < 3; i++) o.point[i] = st.point[i];
+                    o.moved = st.moved; o.checkOff = st.checkOff; o.radius = st.radius; o.sideways = st.sideways;
+                    auto li = game::ReadLink();
+                    if (li.valid) for (int i = 0; i < 3; i++) o.link[i] = li.pos[i];
+                    o.abyss = abyss::Count(); o.blocked = abyss::Blocked();
+                    return Reply(Ok, &o, sizeof(o));
                 }
                 case Toggle: {
                     if (size != 2) return Reply(BadArgs);

@@ -15,6 +15,10 @@ namespace oot::anchorprobe {
         float sideways;  /* [+0x115C] */
     };
 
+    /* Updates seen since boot, and how many moved the point. */
+    u32 Calls();
+    u32 Moves();
+
     void InstallHooks();
     const State& Last();
     const char* BitName(int bit);

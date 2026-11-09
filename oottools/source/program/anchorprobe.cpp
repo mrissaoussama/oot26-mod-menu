@@ -15,7 +15,7 @@ namespace oot::anchorprobe {
         u64 s_LastFlags = ~0ull;
         bool s_LastMoved;
         bool s_LastOff;
-        u32 s_Calls;
+        u32 s_Calls, s_Moves;
         u64 s_LastLogTick;
 
         const char* const Bits[64] = {
@@ -51,6 +51,7 @@ namespace oot::anchorprobe {
             st.radius = *reinterpret_cast<const float*>(self + 0xC64);
             st.sideways = *reinterpret_cast<const float*>(self + 0x115C);
             s_State = st;
+            if (st.moved) s_Moves++;
             u64 now = svcGetSystemTick();
             bool change = st.flags != s_LastFlags || st.moved != s_LastMoved || st.checkOff != s_LastOff;
             if (!change && now - s_LastLogTick < 19200000ull * 2) return r;
@@ -68,6 +69,8 @@ namespace oot::anchorprobe {
 
     void InstallHooks() { UpdateHook::InstallAtOffset(Update); }
     const State& Last() { return s_State; }
+    u32 Calls() { return s_Calls; }
+    u32 Moves() { return s_Moves; }
     const char* BitName(int b) { return b >= 0 && b < 64 ? Bits[b] : "?"; }
 
 }

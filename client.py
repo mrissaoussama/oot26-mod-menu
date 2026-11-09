@@ -20,7 +20,7 @@ import sys
 PORTS = range(7331, 7341)
 CMD = {'ping': 1, 'read': 2, 'write': 3, 'status': 4, 'tas_load': 5, 'tas_play': 6, 'tas_stop': 7, 'pad': 8,
        'batch': 9, 'scan': 10, 'rec_start': 11, 'rec_stop': 12, 'play_file': 13, 'menu': 14, 'overlay': 15, 'link': 16,
-       'teleport': 17, 'physics': 18, 'health': 19, 'pause': 20, 'step': 21, 'pattern_search': 22, 'air': 23, 'physics_list': 24, 'freecam': 25, 'spawn': 26, 'toggle': 27, 'tickwrite': 28}
+       'teleport': 17, 'physics': 18, 'health': 19, 'pause': 20, 'step': 21, 'pattern_search': 22, 'air': 23, 'physics_list': 24, 'freecam': 25, 'spawn': 26, 'toggle': 27, 'tickwrite': 28, 'anchor_probe': 29}
 SCAN_KINDS = {'u32': 0, 'u64': 1, 'f32': 2, 'f64': 3}
 RESULT = {0: 'ok', 1: 'bad command', 2: 'bad args', 3: 'bad address'}
 TAS_STATES = {0: 'idle', 1: 'loaded', 2: 'playing'}
