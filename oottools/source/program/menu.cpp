@@ -15,6 +15,7 @@
 #include "collview.hpp"
 #include "terrain.hpp"
 #include "travel.hpp"
+#include "params.hpp"
 #include <cstring>
 
 namespace oot::menu {
@@ -68,7 +69,7 @@ namespace oot::menu {
         bool s_SlotUsed[Slots];
 
         /* Link page items. */
-        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkRescan, LinkItems };
+        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkNoVoid, LinkRescan, LinkItems };
         Page s_Page = Page::Main;
         int s_Cursor;
         int s_PageCursor[16];
@@ -155,6 +156,7 @@ namespace oot::menu {
             settings::SetFloat("air_launch", s_Air.launchSpeed);
             settings::SetFloat("air_gravity", s_Air.gravityPerFrame);
             settings::SetFloat("air_steer_speed", s_Air.steerSpeed);
+            settings::SetInt("novoid", params::NoVoid());
             settings::SetInt("view", collview::Enabled());
             settings::SetInt("view_mask", int(collview::KindMask()));
             settings::SetInt("view_range", int(collview::Range()));
@@ -200,6 +202,7 @@ namespace oot::menu {
             s_Air.gravityPerFrame = settings::GetFloat("air_gravity", 0.93f);
             s_Air.steerSpeed = settings::GetFloat("air_steer_speed", 4.0f);
             collview::SetEnabled(settings::GetInt("view", 0));
+            if (settings::GetInt("novoid", 0)) params::SetNoVoid(true);
             collview::SetKindMask(u32(settings::GetInt("view_mask", int(collview::KindMask()))));
             collview::SetRange(float(settings::GetInt("view_range", 40)));
             collview::SetThickness(settings::GetInt("view_width", 2));
@@ -385,6 +388,10 @@ namespace oot::menu {
                         s_Air.steer = !s_Air.steer;
                         SetStatus(s_Air.steer ? "air steering on" : "air steering off");
                         SaveSettings();
+                    } else if (s_Cursor == LinkNoVoid) {
+                        params::SetNoVoid(!params::NoVoid());
+                        SetStatus(params::NoVoid() ? (params::Found() ? "no void-out on" : "no void-out on (finding the player parameters)") : "no void-out off");
+                        SaveSettings();
                     } else if (s_Cursor == LinkRescan) {
                         game::FindPhysics(true);
                         SetStatus("physics scan started");
@@ -509,6 +516,12 @@ namespace oot::menu {
                     Item(row++, LinkMoon, s_MoonJump ? "Moon jump: ON (hold X)" : "Moon jump: off", s_MoonJump ? Green : White);
                     Item(row++, LinkAirJump, s_Air.airJump ? "Air jump (v2): ON  X in the air" : "Air jump (v2): off", s_Air.airJump ? Green : White);
                     Item(row++, LinkSteer, s_Air.steer ? "Air steering: ON" : "Air steering: off", s_Air.steer ? Green : White);
+                    {
+                        Fmt nv; nv.S(params::NoVoid() ? "No void-out (fall timer off): ON" : "No void-out (fall timer off): off");
+                        if (params::ScanPercent() >= 0) nv.S("  finding ").I(params::ScanPercent()).S("%");
+                        else if (params::NoVoid()) nv.S("  blocks ").I(params::Found());
+                        Item(row++, LinkNoVoid, nv.b, params::NoVoid() ? Green : White);
+                    }
                     Item(row++, LinkRescan, "Rescan physics records");
                     break;
                 }
@@ -781,6 +794,7 @@ namespace oot::menu {
 
     void OnFrame() {
         game::PhysicsScanStep(32ull << 20);
+        params::OnFrame();
         actors::Step(32ull << 20);
         collision::Step(32ull << 20);
         u64 now = pad::LatestReal().buttons;
