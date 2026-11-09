@@ -42,7 +42,7 @@ namespace oot::overlay {
         constexpr s32 PoolCpuUncached = 0x2, PoolGpuCached = 0x20;
         constexpr int MaxTextures = 8;
         constexpr int MaxScale = 2;
-        constexpr int MaxBpp = 8;
+        constexpr int MaxBpp = 4; /* RGBA8 window textures only */
         constexpr int PixW = Cols * font::Width;
         constexpr int PixH = Rows * font::Height;
         constexpr u64 PixelBytes = ((u64(PixW) * MaxScale * PixH * MaxScale * MaxBpp) + 0xFFF) & ~0xFFFull;
@@ -178,6 +178,7 @@ namespace oot::overlay {
             s_Height = TextureGetHeight(tex);
             s_Scale = s_Width >= 2560 ? 2 : 1;
             DescribeFormat(s_Format);
+            if (s_Bpp > u32(MaxBpp)) return Fail(10);
             {
                 Line l; l << "[oottools] overlay window textures="; l.Dec(s_TextureCount.load()) << " format="; l.Hex(s_Format);
                 l << " size="; l.Dec(s_Width) << "x"; l.Dec(s_Height) << " scale="; l.Dec(s_Scale);

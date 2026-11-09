@@ -14,7 +14,7 @@ namespace oot::terrain {
 
         constexpr int MaxIndex = 65536;
         constexpr int MaxFlags = 8192;
-        constexpr int MaxTris = 180000;
+        constexpr int MaxTris = 100000;
         constexpr int MaxCells = 64;
         constexpr float Q = 1.0f / 32.0f;
 
@@ -28,7 +28,7 @@ namespace oot::terrain {
         struct Cell { int ix, iz; u32 start, count; float x0, y0, z0; u32 edgeStart, edgeCount; };
         /* Edges to draw, decoded once when a cell loads. */
         struct WEdge { float a[3], b[3]; u8 color, cat; bool crease; u8 pad; };
-        constexpr int MaxWEdges = 160000;
+        constexpr int MaxWEdges = 80000;
         WEdge s_WEdges[MaxWEdges];
         u32 s_WEdgeCount;
         Cell s_Cells[MaxCells];
