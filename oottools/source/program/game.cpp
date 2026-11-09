@@ -199,17 +199,19 @@ namespace oot::game {
         if (!li.valid || !FindPhysics(false)) return false;
         double d[3] = {double(pos[0]) - li.pos[0], double(pos[1]) - li.pos[1], double(pos[2]) - li.pos[2]};
         for (int i = 0; i < s_PhysCount; i++) {
+            /* Each record keeps its own height above Link; moving them all by the same amount keeps that. */
             auto p = reinterpret_cast<double*>(s_Phys[i]);
             p[0] += d[0]; p[1] += d[1]; p[2] += d[2];
-            /* Velocity vectors after the position (vertical speed seen at +0x2C and +0x44). */
-            if (mem::Accessible(s_Phys[i] + 0x28, 0x28, Perm_Rw)) {
-                auto v = reinterpret_cast<float*>(s_Phys[i] + 0x28);
-                v[0] = v[1] = v[2] = 0;
-                auto w = reinterpret_cast<float*>(s_Phys[i] + 0x40);
-                w[0] = w[1] = w[2] = 0;
+            /* Motion state after the position: all zero while Link stands, and then the game ignores the
+               position (PracticeROM FINDINGS 5.10). A tiny vertical speed makes it take the new position
+               without pushing Link anywhere. */
+            if (mem::Accessible(s_Phys[i] + 0x18, 0x30, Perm_Rw)) {
+                auto m = reinterpret_cast<float*>(s_Phys[i] + 0x18);
+                bool still = true;
+                for (int k = 0; k < 12; k++) if (m[k] != 0) still = false;
+                if (still) { m[1] = 1e-3f; m[7] = 1e-3f; }
             }
         }
-        pad::Nudge(2);
         return true;
     }
 
@@ -266,12 +268,16 @@ namespace oot::game {
             s_Vy = s.launchSpeed;
             s_Frames = 0;
             s_Arc = true;
+            Line l; l << "[oottools] air jump start, records "; l.Dec(s_PhysCount);
+        } else if (s.airJump && jumpEdge && inAir) {
+            Line l; l << "[oottools] air jump ignored: " << (inAir ? "no physics records" : "not in the air"); l << " state "; l.Hex(li.stateBits);
         }
         if (s_Arc) {
             s_Frames++;
             /* Hand back to the game when landed or when falling faster than the game would. */
             if ((!inAir && s_Frames > 2) || s_Vy < -12.0f) {
                 s_Arc = false;
+                Line l; l << "[oottools] air jump end after "; l.Dec(s_Frames) << " frames" << (inAir ? " (falling)" : " (landed)");
             } else {
                 double dy = s_Vy / 30.0;
                 s_Vy -= s.gravityPerFrame;

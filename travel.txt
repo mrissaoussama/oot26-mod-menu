@@ -1,0 +1,487 @@
+S|BarinadeStage|BarinadeStage|Dm_SY_BancChangeArrive|other spawn point
+S|BarinadeStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|BigOctoStage|BigOctoStage|Dm_SY_BancChangeArrive|other spawn point
+S|BigOctoStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|BongoBongoStage|BongoBongoStage|Dm_SY_BancChangeArrive|other spawn point
+S|BongoBongoStage|StartPos_SageOfShadow|Dm_SY_BancChangeArrive|other spawn point
+S|BongoBongoStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|BossRushIntervalRoom|BossRush|Dm_SY_BancChangeArrive|other spawn point
+S|BossRushIntervalRoom|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|BottomOfTheWell|StartPos_SubEvent_GetStormSong|Dm_SY_BancChangeArrive|other spawn point
+S|BottomOfTheWell|StartPos_SubEvent_GetStormSong_BeforeBossRoom|Dm_SY_BancChangeArrive|other spawn point
+S|BottomOfTheWell|Well_KakarikoSide|Dm_SY_BancChangeArrive|from KakarikoVillage_Adult_Alternative
+S|CrumblingGanonCastle|BackEntrance|Dm_SY_BancChangeArrive|other spawn point
+S|CrumblingGanonCastle|CrumblingGanonCastle_StartPos|Dm_SY_BancChangeArrive|other spawn point
+S|CrumblingGanonCastle|RestartPos1|Dm_SY_BancChangeArrive|other spawn point
+S|CrumblingGanonCastle|RestartPos2|Dm_SY_BancChangeArrive|other spawn point
+S|CrumblingGanonCastle|RestartPos3|Dm_SY_BancChangeArrive|other spawn point
+S|CrumblingGanonCastle|RestartPos4|Dm_SY_BancChangeArrive|other spawn point
+S|CrumblingGanonCastle|RestartPos5|Dm_SY_BancChangeArrive|other spawn point
+S|CrumblingGanonCastle|RestartPos6|Dm_SY_BancChangeArrive|other spawn point
+S|CrumblingGanonCastle|RestartPos7|Dm_SY_BancChangeArrive|other spawn point
+S|CrumblingGanonCastle|RestartPos_Ganondorf_BossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|CrumblingGanonCastle|StartPos_Defeat_Ganon|Dm_SY_BancChangeArrive|other spawn point
+S|DarkLinkStage|DarkLinkStage|Dm_SY_BancChangeArrive|other spawn point
+S|DarkLinkStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|DeadHandStage|DeadHandStage|Dm_SY_BancChangeArrive|other spawn point
+S|DeadHandStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|DeathMountainCrater_Adult|Crater_GoronCitySide|DeathMountainCrater_Arrive|from GoronCity_Adult
+S|DeathMountainCrater_Adult|Crater_MountainTrailSide|DeathMountainCrater_Arrive|from DeathMountainTrail_Adult
+S|DeathMountainCrater_Adult|EntrancePos_FireTemple|Dm_SY_BancChangeArrive|other spawn point
+S|DeathMountainCrater_Adult|EntrancePos_GoronCity|Dm_SY_BancChangeArrive|other spawn point
+S|DeathMountainCrater_Adult|EntrancePos_MountainTrail|Dm_SY_BancChangeArrive|other spawn point
+S|DeathMountainCrater_Adult|FireBolero|Dm_SY_BancChangeArrive|other spawn point
+S|DeathMountainCrater_Adult|OutsideOfFireTemple|Dm_SY_BancChangeArrive_DeathMountainCrater_02|from FireTemple
+S|DeathMountainCrater_Child|Crater_GoronCitySide|DeathMountainCrater_Arrive|from GoronCity_Adult
+S|DeathMountainCrater_Child|Crater_MountainTrailSide|DeathMountainCrater_Arrive|from DeathMountainTrail_Adult
+S|DeathMountainCrater_Child|EntrancePos_FireTemple|Dm_SY_BancChangeArrive|other spawn point
+S|DeathMountainCrater_Child|EntrancePos_GoronCity|Dm_SY_BancChangeArrive|other spawn point
+S|DeathMountainCrater_Child|EntrancePos_MountainTrail|Dm_SY_BancChangeArrive|other spawn point
+S|DeathMountainCrater_Child|FireBolero|Dm_SY_BancChangeArrive|other spawn point
+S|DeathMountainCrater_Child|OutsideOfFireTemple|Dm_SY_BancChangeArrive_DeathMountainCrater_02|from FireTemple
+S|DeathMountainTrail_Adult|DodongoCavernFront|Dm_SY_BancChangeArrive|other spawn point
+S|DeathMountainTrail_Adult|MountainTrail_CraterSide|MountainTrail_ArriveFromDeathMountainCrater|from DeathMountainCrater_Adult
+S|DeathMountainTrail_Adult|MountainTrail_DodongoCavernSide|Dm_SY_BancChangeArrive_DeathMountainTrail_03|from DodongoCavern
+S|DeathMountainTrail_Adult|MountainTrail_GoronCitySide|Dm_SY_BancChangeArrive_DeathMountainTrail_02|from GoronCity_Adult
+S|DeathMountainTrail_Adult|MountainTrail_KakarikoSide|Dm_SY_BancChangeArrive_DeathMountainTrail_01|from KakarikoVillage_Adult_Alternative
+S|DeathMountainTrail_Child|DodongoCavernFront|Dm_SY_BancChangeArrive|other spawn point
+S|DeathMountainTrail_Child|MountainTrail_CraterSide|MountainTrail_ArriveFromDeathMountainCrater|from DeathMountainCrater_Adult
+S|DeathMountainTrail_Child|MountainTrail_DodongoCavernSide|Dm_SY_BancChangeArrive_DeathMountainTrail_03|from DodongoCavern
+S|DeathMountainTrail_Child|MountainTrail_GoronCitySide|Dm_SY_BancChangeArrive_DeathMountainTrail_02|from GoronCity_Adult
+S|DeathMountainTrail_Child|MountainTrail_KakarikoSide|Dm_SY_BancChangeArrive_DeathMountainTrail_01|from KakarikoVillage_Adult_Alternative
+S|Demo_ShootingLocation_Tapestry_ED|Ending|Dm_SY_BancChangeArrive|other spawn point
+S|DesertColossus_Adult|DesertColossus_FromHountedWasteland|Dm_SY_BancChangeArrive_DesertColossus_01|from HountedWasteland_Adult
+S|DesertColossus_Adult|DesertColossus_FromSpiritTempleEntrance|FromSpiritTemple_ArriveColossus|from SpiritTemple
+S|DesertColossus_Adult|DesertColossus_FromSpiritTempleLeftHand|Dm_SY_BancChangeArrive_SpiritTemple_02|from SpiritTemple
+S|DesertColossus_Adult|DesertColossus_FromSpiritTempleRightHand|Dm_SY_BancChangeArrive_SpiritTemple_01|from SpiritTemple
+S|DesertColossus_Adult|SpiritRequiem|Dm_SY_BancChangeArrive|other spawn point
+S|DesertColossus_Child|DesertColossus_FromHountedWasteland|Dm_SY_BancChangeArrive_DesertColossus_01|from HountedWasteland_Adult
+S|DesertColossus_Child|DesertColossus_FromSpiritTempleEntrance|FromSpiritTemple_ArriveColossus|from SpiritTemple
+S|DesertColossus_Child|DesertColossus_FromSpiritTempleLeftHand|Dm_SY_BancChangeArrive_SpiritTemple_02|from SpiritTemple
+S|DesertColossus_Child|DesertColossus_FromSpiritTempleRightHand|Dm_SY_BancChangeArrive_SpiritTemple_01|from SpiritTemple
+S|DesertColossus_Child|SpiritRequiem|Dm_SY_BancChangeArrive|other spawn point
+S|DinolfosStage|DinolfosStage|Dm_SY_BancChangeArrive|other spawn point
+S|DinolfosStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|DodongoCavern|DodongoCavern_MountainTrailSide|Dm_SY_BancChangeArrive|from DeathMountainTrail_Adult
+S|DodongoCavern|StartPos_Get_StoneOfFire|Dm_SY_BancChangeArrive|other spawn point
+S|DodongoStage|DodongoStage|Dm_SY_BancChangeArrive|other spawn point
+S|DodongoStage|StartPos_Get_StoneOfFire|Dm_SY_BancChangeArrive|other spawn point
+S|DodongoStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|EnemyMuseum|EnemyMusuem|Dm_SY_BancChangeArrive|other spawn point
+S|FinalBattleField|FinalBattleField_Entrance|InsideGanonCaslte_Dungeon_Escape|from CrumblingGanonCastle
+S|FinalBattleField|RestartPos_Ganondorf_BossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|FinalBattleField|StartPos_Defeat_Ganon|Dm_SY_BancChangeArrive|other spawn point
+S|FinalBattleField|StartPos_Defeat_Ganon_InBattle|Dm_SY_BancChangeArrive|other spawn point
+S|FireTemple|BossDefeat|Dm_SY_BancChangeArrive|other spawn point
+S|FireTemple|FireTemple|Dm_SY_BancChangeArrive|from DeathMountainCrater_Adult
+S|FireTemple|StartPos_SageOfFire|Dm_SY_BancChangeArrive|other spawn point
+S|FlareDancerStage|FlareDancerStage|Dm_SY_BancChangeArrive|other spawn point
+S|FlareDancerStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|ForestTemple|ForestTemple|Dm_SY_BancChangeArrive|from SacredForestMeadow_Adult
+S|ForestTemple|StartPos_SageOfForest|Dm_SY_BancChangeArrive|other spawn point
+S|ForestTemple|StartPos_SageOfForest_Step06|Dm_SY_BancChangeArrive|other spawn point
+S|GanonCastle|GanonCastleEntrance|Dm_SY_BancChangeArrive_GanonCastle_01|from Market_Adult
+S|GanonCastle|GanonCastleEntrance_FromInside|Dm_SY_BancChangeArrive_GanonCastle_02|from InsideGanonCastle
+S|GanonCastle|HyruleCastle_Entrance|Dm_SY_BancChangeArrive_HyruleCastle_01|from Market_Child
+S|GanonStage|GanonStage|Dm_SY_BancChangeArrive|other spawn point
+S|GanonStage|RestartPos_Ganondorf_BossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|GanonStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|GanondorfStage|GanondorfStage|Dm_SY_BancChangeArrive|other spawn point
+S|GanondorfStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|GerudoFortress_Adult|GerudoFortress_FromGerudoTrainingGround|Dm_SY_BancChangeArrive_GerudoFortress_01|from GerudoTrainingGround
+S|GerudoFortress_Adult|GerudoFortress_FromGerudoValley|Dm_SY_BancChangeArrive_GerudoFortress_03|from GerudoValley_Adult
+S|GerudoFortress_Adult|GerudoFortress_FromHountedWasteland|Dm_SY_BancChangeArrive_GerudoFortress_02|from HountedWasteland_Adult
+S|GerudoThiefStage|GerudoThiefStage|Dm_SY_BancChangeArrive|other spawn point
+S|GerudoThiefStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|GerudoTrainingGround|GerudoTrainingGround_FromGerudoFortress|FromGerudoFortress_ArriveTrainingGround|from GerudoFortress_Adult
+S|GerudoTrainingGround|GerudoTrainingGround_FromGerudoFortress_Air|Dm_SY_BancChangeArrive|other spawn point
+S|GerudoValley_Adult|GerudoValley_Entrance|FromHyruleField_ArriveGerudoValley|from HyruleField_Adult
+S|GerudoValley_Adult|GerudoValley_FromGerudoFortress|Dm_SY_BancChangeArrive_GerudoValley_01|from GerudoFortress_Adult
+S|GerudoValley_Adult|GerudoValley_FromLakeHylia|Dm_SY_BancChangeArrive|from HyruleField_Adult
+S|GerudoValley_Adult|GerudoValley_FromLakeHylia_Air|Dm_SY_BancChangeArrive|other spawn point
+S|GerudoValley_Adult|ReturnFromDreamWorld|Dm_SY_BancChangeArrive|other spawn point
+S|GerudoValley_Adult|RunningRace_pos|Dm_SY_BancChangeArrive|other spawn point
+S|GerudoValley_Child|GerudoValley_Entrance|FromHyruleField_ArriveGerudoValley|from HyruleField_Adult
+S|GerudoValley_Child|GerudoValley_FromGerudoFortress|Dm_SY_BancChangeArrive_GerudoValley_01|from GerudoFortress_Adult
+S|GerudoValley_Child|GerudoValley_FromLakeHylia|Dm_SY_BancChangeArrive|from HyruleField_Adult
+S|GerudoValley_Child|GerudoValley_FromLakeHylia_Air|Dm_SY_BancChangeArrive|other spawn point
+S|GerudoValley_Child|ReturnFromDreamWorld|Dm_SY_BancChangeArrive|other spawn point
+S|GohmaStage|DefeatBoss|Dm_SY_BancChangeArrive|other spawn point
+S|GohmaStage|GohmaStage|Dm_SY_BancChangeArrive|other spawn point
+S|GohmaStage|StartPos_Get_StoneOfForest|Dm_SY_BancChangeArrive|other spawn point
+S|GohmaStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|GoronCity_Adult|GoronCity_CraterSide|Dm_SY_BancChangeArrive|from DeathMountainCrater_Adult
+S|GoronCity_Adult|GoronCity_LostWoodSide_after|Dm_SY_BancChangeArrive_GoronCity_02|from LostWood_Adult
+S|GoronCity_Adult|GoronCity_LostWoodSide_before|Dm_SY_BancChangeArrive_GoronCity_02_before|from LostWood_Adult
+S|GoronCity_Adult|GoronCity_MountainTrailSide|Dm_SY_BancChangeArrive_GoronCity_01|from DeathMountainTrail_Adult
+S|GoronCity_Adult|ReturnFromDreamWorld|Dm_SY_BancChangeArrive|other spawn point
+S|GoronCity_Child|GoronCity_CraterSide|Dm_SY_BancChangeArrive|from DeathMountainCrater_Adult
+S|GoronCity_Child|GoronCity_LostWoodSide_after|Dm_SY_BancChangeArrive_GoronCity_02|from LostWood_Adult
+S|GoronCity_Child|GoronCity_LostWoodSide_before|Dm_SY_BancChangeArrive_GoronCity_02_before|from LostWood_Adult
+S|GoronCity_Child|GoronCity_MountainTrailSide|Dm_SY_BancChangeArrive_GoronCity_01|from DeathMountainTrail_Adult
+S|GoronCity_Child|ReturnFromDreamWorld|Dm_SY_BancChangeArrive|other spawn point
+S|Graveyard_Adult|4|Dm_SY_BancChangeArrive|other spawn point
+S|Graveyard_Adult|5|Dm_SY_BancChangeArrive|other spawn point
+S|Graveyard_Adult|6|Dm_SY_BancChangeArrive|other spawn point
+S|Graveyard_Adult|GraveYard_KakarikoSide|Dm_SY_BancChangeArrive_Graveyard_01|from KakarikoVillage_Adult_Alternative
+S|Graveyard_Adult|GraveYard_KakarikoWindmillSide|Dm_SY_BancChangeArrive_UndetTheGrave_01|from KakarikoVillage_Adult_Alternative
+S|Graveyard_Adult|GraveYard_ShadowTempleSide|Dm_SY_BancChangeArrive_ShadowTemple_01|from ShadowTemple
+S|Graveyard_Adult|ShadowNocturne|Dm_SY_BancChangeArrive|other spawn point
+S|Graveyard_Child|Front|Dm_SY_BancChangeArrive|other spawn point
+S|Graveyard_Child|GraveYard_KakarikoSide|Dm_SY_BancChangeArrive_Graveyard_01|from KakarikoVillage_Adult_Alternative
+S|Graveyard_Child|GraveYard_KakarikoWindmillSide|Dm_SY_BancChangeArrive_UndetTheGrave_01|from KakarikoVillage_Adult_Alternative
+S|Graveyard_Child|GraveYard_ShadowTempleSide|Dm_SY_BancChangeArrive_ShadowTemple_01|from ShadowTemple
+S|Graveyard_Child|Lear|Dm_SY_BancChangeArrive|other spawn point
+S|Graveyard_Child|ShadowNocturne|Dm_SY_BancChangeArrive|other spawn point
+S|HountedWasteland_Adult|HountedWasteland_FromDesertColossus|FromColossus_ArriveWasteland|from DesertColossus_Adult
+S|HountedWasteland_Adult|HountedWasteland_FromGerudoFortress|FromGerudoFortress_ArriveWateland|from GerudoFortress_Adult
+S|HountedWasteland_Child|HountedWasteland_FromDesertColossus|FromColossus_ArriveWasteland|from DesertColossus_Adult
+S|HountedWasteland_Child|HountedWasteland_FromGerudoFortress|FromGerudoFortress_ArriveWateland|from GerudoFortress_Adult
+S|HyruleCastle|GanonCastleEntrance|Dm_SY_BancChangeArrive_GanonCastle_01|from Market_Adult
+S|HyruleCastle|HyruleCastle_Entrance|Dm_SY_BancChangeArrive_HyruleCastle_01|from Market_Child
+S|HyruleField_Adult|HyruleField_FromLakeHylia|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Adult|HyruleField_FrontOfGerudoValley|Dm_SY_BancChangeArrive_HyruleField_03|from GerudoValley_Adult
+S|HyruleField_Adult|HyruleField_FrontOfKakarikoVillage|Dm_SY_BancChangeArrive_HyruleField_01|from KakarikoVillage_Adult_Alternative
+S|HyruleField_Adult|HyruleField_FrontOfLostWoodBridge|Dm_SY_BancChangeArrive|from KokiriForest_Adult
+S|HyruleField_Adult|HyruleField_FrontOfMarket|Dm_SY_BancChangeArrive_HyruleField_02|from Market_Adult
+S|HyruleField_Adult|HyruleField_FrontOfZoraRiver|Dm_SY_BancChangeArrive_HyruleField_03_Land|from ZoraRiver_Adult
+S|HyruleField_Adult|HyruleField_FrontOfZoraRiver_UnderWater|Dm_SY_BancChangeArrive_ZoraRiver_01_Under|from ZoraRiver_Adult
+S|HyruleField_Adult|HyruleField_FrontOfZoraRiver_UnderWater_Air|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Adult|LakeHylia_FromGerudoValley|Dm_SY_BancChangeArrive_LakeHylia_02|from GerudoValley_Adult
+S|HyruleField_Adult|LakeHylia_FromGerudoValley_Air|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Adult|Market_FrontOfHyruleCastle|Dm_SY_BancChangeArrive_Market_01|from HyruleCastle
+S|HyruleField_Adult|MiniGame_Fishing_PlayerStart|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Adult|OutsideOfWaterTemple|Dm_SY_BancChangeArrive|from WaterTemple
+S|HyruleField_Adult|OutsideOfWaterTemple_Air|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Adult|ReturnFromDreamWorld|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Adult|StartPos_Get_Epona_Race|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Adult|WaterSerenade|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Adult|WaterTempleEntrancePos|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Adult|ZoraDomainEntrancePos|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Adult|ZoraLakeHylia_FromZoraDomain|Dm_SY_BancChangeArrive_LakeHylia_01|from ZoraDomain_Adult_Alternative
+S|HyruleField_Adult|ZoraLakeHylia_FromZoraDomain_Air|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Child|DoorOfTime_MeetImpa_EndPos|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Child|FindCuccoStartPos|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Child|GerudoFortress_FromGerudoValley|Dm_SY_BancChangeArrive_GerudoFortress_03|from GerudoValley_Adult
+S|HyruleField_Child|GerudoFortress_FromHountedWasteland|Dm_SY_BancChangeArrive_GerudoFortress_02|from HountedWasteland_Adult
+S|HyruleField_Child|HyruleField_FromLakeHylia|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Child|HyruleField_FrontOfGerudoValley|Dm_SY_BancChangeArrive_HyruleField_03|from GerudoValley_Adult
+S|HyruleField_Child|HyruleField_FrontOfKakarikoVillage|Dm_SY_BancChangeArrive_HyruleField_01|from KakarikoVillage_Adult_Alternative
+S|HyruleField_Child|HyruleField_FrontOfLostWoodBridge|Dm_SY_BancChangeArrive|from KokiriForest_Adult
+S|HyruleField_Child|HyruleField_FrontOfMarket|Dm_SY_BancChangeArrive_HyruleField_02|from Market_Adult
+S|HyruleField_Child|HyruleField_FrontOfZoraRiver|Dm_SY_BancChangeArrive_HyruleField_03_Land|from ZoraRiver_Adult
+S|HyruleField_Child|HyruleField_FrontOfZoraRiver_UnderWater|Dm_SY_BancChangeArrive_ZoraRiver_01_Under|from ZoraRiver_Adult
+S|HyruleField_Child|LakeHylia_FromGerudoValley|Dm_SY_BancChangeArrive_LakeHylia_02|from GerudoValley_Adult
+S|HyruleField_Child|LakeHylia_FromGerudoValley_Air|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Child|MiniGame_Fishing_PlayerStart|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Child|OutsideOfWaterTemple|Dm_SY_BancChangeArrive|from WaterTemple
+S|HyruleField_Child|OutsideOfWaterTemple_Air|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Child|ReturnFromDreamWorld|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Child|StartPos_DoorOfTime|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Child|WaterSerenade|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Child|WaterTempleEntrancePos|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Child|ZoraDomainEntrancePos|Dm_SY_BancChangeArrive|other spawn point
+S|HyruleField_Child|ZoraLakeHylia_FromZoraDomain|Dm_SY_BancChangeArrive_LakeHylia_01|from ZoraDomain_Adult_Alternative
+S|HyruleField_Child|ZoraLakeHylia_FromZoraDomain_Air|Dm_SY_BancChangeArrive|other spawn point
+S|IceCavern|EntrancePos2|Dm_SY_BancChangeArrive|other spawn point
+S|IceCavern|IceCavern_FromZoraFountain|SageOfWater_Arrival_IceCavern|from ZoraFountain_Adult
+S|IceCavern|IceCavern_FromZoraFountain_Backdoor|SageOfWater_Arrival_IceCavern|from ZoraFountain_Adult
+S|IceCavern|IceCavern_FromZoraFountain_Backdoor_Air|Dm_SY_BancChangeArrive|other spawn point
+S|InsideGanonCastle|Entrance|Dm_SY_BancChangeArrive_InsideGanonCastle_01|from GanonCastle
+S|InsideGanonCastle|StartPos_Defeat_Ganon|Dm_SY_BancChangeArrive|other spawn point
+S|InsideJabuJabuBelly|InsideJabuJabuBelly_FromZoraFountain|Dm_SY_BancChangeArrive|from ZoraFountain_Child
+S|InsideJabuJabuBelly|StartPos_Get_StoneOfWater_MiddleBoss|Dm_SY_BancChangeArrive|other spawn point
+S|InsideJabuJabuBelly|StartPos_StoneOfWater|Dm_SY_BancChangeArrive|other spawn point
+S|InsideTheDekuTree|DefeatBoss|Dm_SY_BancChangeArrive|other spawn point
+S|InsideTheDekuTree|Entrance|Dm_SY_BancChangeArrive_InsideTheDekuTree_01|from KokiriForest_Adult
+S|InsideTheDekuTree|StartPos_Get_StoneOfForest|Dm_SY_BancChangeArrive|other spawn point
+S|IronKnuckleBlackStage|IronKnuckleBlackStage|Dm_SY_BancChangeArrive|other spawn point
+S|IronKnuckleBlackStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|IronKnuckleWhiteStage|IronKnuckleWhiteStage|Dm_SY_BancChangeArrive|other spawn point
+S|IronKnuckleWhiteStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|KakarikoVillage_Adult|HitTargetStartPos|Dm_SY_BancChangeArrive|other spawn point
+S|KakarikoVillage_Adult|KakarikoVillage_Entrance|Dm_SY_BancChangeArrive_KakarikoVillage_01|from HyruleField_Adult
+S|KakarikoVillage_Adult|KakarikoWindmill_GraveYardSide|Dm_SY_BancChangeArrive_UnderTheGrave_02|from Graveyard_Adult
+S|KakarikoVillage_Adult|Kakariko_GraveYardSide|Dm_SY_BancChangeArrive|from Graveyard_Adult
+S|KakarikoVillage_Adult|Kakariko_MountainTrailSide|Dm_SY_BancChangeArrive_KakarikoVillage_02|from DeathMountainTrail_Adult
+S|KakarikoVillage_Adult|Kakariko_WellSide|Dm_SY_BancChangeArrive|from BottomOfTheWell
+S|KakarikoVillage_Adult|ReturnFromDreamWorld|Dm_SY_BancChangeArrive|other spawn point
+S|KakarikoVillage_Adult_Alternative|HitTargetStartPos|Dm_SY_BancChangeArrive|other spawn point
+S|KakarikoVillage_Adult_Alternative|KakarikoVillage_Entrance|Dm_SY_BancChangeArrive|other spawn point
+S|KakarikoVillage_Adult_Alternative|KakarikoWindmill_GraveYardSide|Dm_SY_BancChangeArrive|other spawn point
+S|KakarikoVillage_Adult_Alternative|Kakariko_GraveYardSide|Dm_SY_BancChangeArrive|other spawn point
+S|KakarikoVillage_Adult_Alternative|Kakariko_MountainTrailSide|Dm_SY_BancChangeArrive|other spawn point
+S|KakarikoVillage_Adult_Alternative|Kakariko_WellSide|Dm_SY_BancChangeArrive|other spawn point
+S|KakarikoVillage_Adult_Alternative|ReturnFromDreamWorld|Dm_SY_BancChangeArrive|other spawn point
+S|KakarikoVillage_Child|FromMountainTrail|Dm_SY_BancChangeArrive|other spawn point
+S|KakarikoVillage_Child|KakarikoVillage_Entrance|Dm_SY_BancChangeArrive_KakarikoVillage_01|from HyruleField_Adult
+S|KakarikoVillage_Child|KakarikoWindmill_GraveYardSide|Dm_SY_BancChangeArrive_UnderTheGrave_02|from Graveyard_Adult
+S|KakarikoVillage_Child|Kakariko_GraveYardSide|Dm_SY_BancChangeArrive|from Graveyard_Adult
+S|KakarikoVillage_Child|Kakariko_MountainTrailSide|Dm_SY_BancChangeArrive_KakarikoVillage_02|from DeathMountainTrail_Adult
+S|KakarikoVillage_Child|Kakariko_WellSide|Dm_SY_BancChangeArrive|from BottomOfTheWell
+S|KakarikoVillage_Child|ReturnFromDreamWorld|Dm_SY_BancChangeArrive|other spawn point
+S|KokiriForest_Adult|FrontDekuTree|Dm_SY_BancChangeArrive_KokiriForest_01|from InsideTheDekuTree
+S|KokiriForest_Adult|KokiriForest_FrontOfLostWood|Dm_SY_BancChangeArrive|from LostWood_Adult
+S|KokiriForest_Adult|LinkBed|Dm_SY_BancChangeArrive|other spawn point
+S|KokiriForest_Adult|LostWoodBridge_FrontOfHyruleField|Dm_SY_BancChangeArrive|from HyruleField_Adult
+S|KokiriForest_Adult|ReturnFromDreamWorld|Dm_SY_BancChangeArrive|other spawn point
+S|KokiriForest_Adult|WarpFromForestTemple|Dm_SY_BancChangeArrive|other spawn point
+S|KokiriForest_Child|After_DekuWither|Dm_SY_BancChangeArrive|other spawn point
+S|KokiriForest_Child|FrontDekuTree|Dm_SY_BancChangeArrive_KokiriForest_01|from InsideTheDekuTree
+S|KokiriForest_Child|KokiriForest_FrontOfLostWood|Dm_SY_BancChangeArrive|from LostWood_Adult
+S|KokiriForest_Child|LostWoodBridge_FrontOfHyruleField|Dm_SY_BancChangeArrive|from HyruleField_Adult
+S|KokiriForest_Child|ReturnFromDreamWorld|Dm_SY_BancChangeArrive|other spawn point
+S|KokiriForest_Child|WarpFromDekuTree|Dm_SY_BancChangeArrive|other spawn point
+S|KokiriForest_Child|WarpFromDekuTree_2|Dm_SY_BancChangeArrive|other spawn point
+S|LizalfosStage|LizalfosStage|Dm_SY_BancChangeArrive|other spawn point
+S|LizalfosStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|LostWood_Adult|LostWood_Entrance|Get_StoneOfFire_ArriveFromKokiri|from KokiriForest_Adult
+S|LostWood_Adult|LostWood_FrontOfSacredForestMeadow|Dm_SY_BancChangeArrive_LostWood|from SacredForestMeadow_Adult
+S|LostWood_Adult|LostWood_GoronCitySide_after|Get_StoneOfFire_ArriveFromGoronCity|from GoronCity_Adult
+S|LostWood_Adult|LostWood_GoronCitySide_before|Get_StoneOfFire_ArriveFromGoronCity|from GoronCity_Adult
+S|LostWood_Adult|LostWood_ZoraRiverSide|Dm_SY_BancChangeArrive_LostWood_01|from ZoraRiver_Adult
+S|LostWood_Adult|LostWood_ZoraRiverSide_Air|Dm_SY_BancChangeArrive|other spawn point
+S|LostWood_Child|LostWood_Entrance|Get_StoneOfFire_ArriveFromKokiri|from KokiriForest_Adult
+S|LostWood_Child|LostWood_FrontOfSacredForestMeadow|Dm_SY_BancChangeArrive_LostWood|from SacredForestMeadow_Adult
+S|LostWood_Child|LostWood_GoronCitySide_after|Get_StoneOfFire_ArriveFromGoronCity|from GoronCity_Adult
+S|LostWood_Child|LostWood_GoronCitySide_before|Get_StoneOfFire_ArriveFromGoronCity|from GoronCity_Adult
+S|LostWood_Child|LostWood_ZoraRiverSide|Dm_SY_BancChangeArrive_LostWood_01|from ZoraRiver_Adult
+S|LostWood_Child|LostWood_ZoraRiverSide_Air|Dm_SY_BancChangeArrive|other spawn point
+S|Market_Adult|LightPrelude|Dm_SY_BancChangeArrive|other spawn point
+S|Market_Adult|Market_Entrance|Dm_SY_BancChangeArrive_Market_02|from HyruleField_Adult
+S|Market_Adult|Market_Entrance_FromCastle|Dm_SY_BancChangeArrive_Market_03|from GanonCastle
+S|Market_Child|BombchuBowlingStartPos|Dm_SY_BancChangeArrive|other spawn point
+S|Market_Child|GameOverRespawn|Dm_SY_BancChangeArrive|other spawn point
+S|Market_Child|HitTargetStartPos|Dm_SY_BancChangeArrive|other spawn point
+S|Market_Child|LightPrelude|Dm_SY_BancChangeArrive|other spawn point
+S|Market_Child|Market_Entrance|Dm_SY_BancChangeArrive_Market_02|from HyruleField_Adult
+S|Market_Child|Market_FrontOfHyruleCastle|Dm_SY_BancChangeArrive_Market_01|from HyruleCastle
+S|Market_Child|MiniGameChoiceTreasureRestartPos|Dm_SY_BancChangeArrive|other spawn point
+S|Market_Child|ReturnFromDreamWorld|Dm_SY_BancChangeArrive|other spawn point
+S|Market_Child|StartPos_Market_Item_Bottle_TutorialEvent|Dm_SY_BancChangeArrive|other spawn point
+S|MegStage|MegStage|Dm_SY_BancChangeArrive|other spawn point
+S|MegStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|MorphaStage|MorphaStage|Dm_SY_BancChangeArrive|other spawn point
+S|MorphaStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|NaboruStage|NaboruStage|Dm_SY_BancChangeArrive|other spawn point
+S|NaboruStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|PhantomGanonStage|PhantomGanonStage|Dm_SY_BancChangeArrive|other spawn point
+S|PhantomGanonStage|StartPos_SageOfForest|Dm_SY_BancChangeArrive|other spawn point
+S|PhantomGanonStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|SacredForestMeadow_Adult|ForestMinuet|Dm_SY_BancChangeArrive|other spawn point
+S|SacredForestMeadow_Adult|OutsideOfForestTemple|Dm_SY_BancChangeArrive_SacredForestMeadow_01|from ForestTemple
+S|SacredForestMeadow_Adult|SacredForestMeadow_FrontOfLostWood|SacredForestMeadow_ArriveFromLostWood|from LostWood_Adult
+S|SacredForestMeadow_Child|ForestMinuet|Dm_SY_BancChangeArrive|other spawn point
+S|SacredForestMeadow_Child|OutsideOfForestTemple|Dm_SY_BancChangeArrive_SacredForestMeadow_01|from ForestTemple
+S|SacredForestMeadow_Child|SacredForestMeadow_FrontOfLostWood|SacredForestMeadow_ArriveFromLostWood|from LostWood_Adult
+S|SageRoom|StartPos|Dm_SY_BancChangeArrive|default spawn point
+S|ShadowTemple|Entrance|ShadowTemple_Arrive|from Graveyard_Adult
+S|ShadowTemple|StartPos_SageOfShadow|Dm_SY_BancChangeArrive|other spawn point
+S|ShadowTemple|StartPos_SageOfShadow_BattleOnShip|Dm_SY_BancChangeArrive|other spawn point
+S|ShadowTemple|StartPos_SageOfShadow_BeforeBossRoom|Dm_SY_BancChangeArrive|other spawn point
+S|SpiritTemple|SpiritTemple_Entrance|FromColossus_ArriveSpiritTemple|from DesertColossus_Adult
+S|SpiritTemple|SpiritTemple_FromLeftHand|Dm_SY_BancChangeArrive|from DesertColossus_Adult
+S|SpiritTemple|SpiritTemple_FromRightHand|Dm_SY_BancChangeArrive|from DesertColossus_Adult
+S|SpiritTemple|StartPos_SageOfSpirit|Dm_SY_BancChangeArrive|other spawn point
+S|StalfosStage|StalfosStage|Dm_SY_BancChangeArrive|other spawn point
+S|StalfosStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|StalfosWeakStage|StalfosWeakStage|Dm_SY_BancChangeArrive|other spawn point
+S|StalfosWeakStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|TwinrovaStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|TwinrovaStage|TwinrovaStage|Dm_SY_BancChangeArrive|other spawn point
+S|VolvagiaStage|BossDefeat|Dm_SY_BancChangeArrive|other spawn point
+S|VolvagiaStage|StartPos_SageOfFire|Dm_SY_BancChangeArrive|other spawn point
+S|VolvagiaStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|VolvagiaStage|VolvagiaStage|Dm_SY_BancChangeArrive|other spawn point
+S|WaterTemple|StartPos_SageOfWater|Dm_SY_BancChangeArrive|other spawn point
+S|WaterTemple|StartPos_SageOfWater_MiddleBoss|Dm_SY_BancChangeArrive|other spawn point
+S|WaterTemple|WaterTemple_FromLakeHylia|SageOfWater_Arrival_WaterTemple|from HyruleField_Adult
+S|WaterTemple|WaterTemple_FromLakeHylia_Air|Dm_SY_BancChangeArrive|other spawn point
+S|WolfosStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|WolfosStage|WolfosStage|Dm_SY_BancChangeArrive|other spawn point
+S|WolfosWhiteStage|StartPos_SubEvent_AllBossBattle|Dm_SY_BancChangeArrive|other spawn point
+S|WolfosWhiteStage|WolfosWhiteStage|Dm_SY_BancChangeArrive|other spawn point
+S|ZoraDomain_Adult|ZoraDomain_FromLakeHylia|Dm_SY_BancChangeArrive_ZoraDomain_01|from HyruleField_Adult
+S|ZoraDomain_Adult|ZoraDomain_FromLakeHylia_Air|Dm_SY_BancChangeArrive|other spawn point
+S|ZoraDomain_Adult|ZoraDomain_FromZoraFountain|Dm_SY_BancChangeArrive|from ZoraFountain_Adult
+S|ZoraDomain_Adult|ZoraDomain_FromZoraRiver|Dm_SY_BancChangeArrive|from ZoraRiver_Adult
+S|ZoraDomain_Adult_Alternative|ZoraDomain_FromLakeHylia|Dm_SY_BancChangeArrive|other spawn point
+S|ZoraDomain_Adult_Alternative|ZoraDomain_FromLakeHylia_Air|Dm_SY_BancChangeArrive|other spawn point
+S|ZoraDomain_Adult_Alternative|ZoraDomain_FromZoraFountain|Dm_SY_BancChangeArrive|other spawn point
+S|ZoraDomain_Adult_Alternative|ZoraDomain_FromZoraRiver|Dm_SY_BancChangeArrive|other spawn point
+S|ZoraDomain_Child|MiniGame_Diving_PlayerStart|Dm_SY_BancChangeArrive|other spawn point
+S|ZoraDomain_Child|ZoraDomain_FromLakeHylia|Dm_SY_BancChangeArrive_ZoraDomain_01|from HyruleField_Adult
+S|ZoraDomain_Child|ZoraDomain_FromLakeHylia_Air|Dm_SY_BancChangeArrive|other spawn point
+S|ZoraDomain_Child|ZoraDomain_FromZoraFountain|Dm_SY_BancChangeArrive|from ZoraFountain_Adult
+S|ZoraDomain_Child|ZoraDomain_FromZoraRiver|Dm_SY_BancChangeArrive|from ZoraRiver_Adult
+S|ZoraFountain_Adult|ZoraFountain_FromIceCavern|Dm_SY_BancChangeArrive_IceCaven_02|from IceCavern
+S|ZoraFountain_Adult|ZoraFountain_FromIceCavern_Backdoor|Dm_SY_BancChangeArrive_IceCaven_01|from IceCavern
+S|ZoraFountain_Adult|ZoraFountain_FromIceCavern_Backdoor_Air|Dm_SY_BancChangeArrive|other spawn point
+S|ZoraFountain_Adult|ZoraFountain_FromInsideJabuJabuBelly|Dm_SY_BancChangeArrive_ZoraFountain_01|from InsideJabuJabuBelly
+S|ZoraFountain_Adult|ZoraFountain_FromZoraDomain|Dm_SY_BancChangeArrive|from ZoraDomain_Adult_Alternative
+S|ZoraFountain_Child|ClearJabuJabu|Dm_SY_BancChangeArrive|other spawn point
+S|ZoraFountain_Child|ZoraFountain_FromIceCavern|Dm_SY_BancChangeArrive_IceCaven_02|from IceCavern
+S|ZoraFountain_Child|ZoraFountain_FromIceCavern_Backdoor|Dm_SY_BancChangeArrive_IceCaven_01|from IceCavern
+S|ZoraFountain_Child|ZoraFountain_FromInsideJabuJabuBelly|Dm_SY_BancChangeArrive_ZoraFountain_01|from InsideJabuJabuBelly
+S|ZoraFountain_Child|ZoraFountain_FromZoraDomain|Dm_SY_BancChangeArrive|from ZoraDomain_Adult_Alternative
+S|ZoraRiver_Adult|ZoraRiver_Entrance|Dm_SY_BancChangeArrive|from HyruleField_Adult
+S|ZoraRiver_Adult|ZoraRiver_Entrance_UnderWater|Dm_SY_BancChangeArrive_ZoraRiver_01_Under|from HyruleField_Adult
+S|ZoraRiver_Adult|ZoraRiver_FromZoraDomain|ZoraRiver_ArriveFromZoraDomain_Child|from ZoraDomain_Adult_Alternative
+S|ZoraRiver_Adult|ZoraRiver_LostWoodSide|ZoraRiver_ArriveFromLostWood_Child|from LostWood_Adult
+S|ZoraRiver_Adult|ZoraRiver_LostWoodSide_Air|Dm_SY_BancChangeArrive|other spawn point
+S|ZoraRiver_Child|ZoraRiver_Entrance|Dm_SY_BancChangeArrive|from HyruleField_Adult
+S|ZoraRiver_Child|ZoraRiver_Entrance_UnderWater|Dm_SY_BancChangeArrive_ZoraRiver_01_Under|from HyruleField_Adult
+S|ZoraRiver_Child|ZoraRiver_FromZoraDomain|ZoraRiver_ArriveFromZoraDomain_Child|from ZoraDomain_Adult_Alternative
+S|ZoraRiver_Child|ZoraRiver_LostWoodSide|ZoraRiver_ArriveFromLostWood_Child|from LostWood_Adult
+S|ZoraRiver_Child|ZoraRiver_LostWoodSide_Air|Dm_SY_BancChangeArrive|other spawn point
+E|BottomOfTheWell|0.13|106.63|55.62
+E|DeathMountainCrater_Adult|-66.41|121.50|-23.64
+E|DeathMountainCrater_Adult|19.98|133.96|65.95
+E|DeathMountainCrater_Adult|0.70|115.83|-46.75
+E|DeathMountainCrater_Child|19.98|133.96|65.95
+E|DeathMountainCrater_Child|0.70|115.83|-46.75
+E|DeathMountainCrater_Child|-66.41|121.50|-23.64
+E|DeathMountainTrail_Adult|-54.11|110.83|-25.12
+E|DeathMountainTrail_Adult|1.10|210.61|-167.94
+E|DeathMountainTrail_Adult|-28.20|86.41|81.16
+E|DeathMountainTrail_Adult|-10.50|118.82|-60.00
+E|DeathMountainTrail_Child|-54.11|110.83|-25.12
+E|DeathMountainTrail_Child|1.10|210.61|-167.94
+E|DeathMountainTrail_Child|-28.20|86.41|81.16
+E|DeathMountainTrail_Child|-10.50|118.82|-60.00
+E|DesertColossus_Adult|-164.87|114.12|37.24
+E|DesertColossus_Adult|-164.29|114.24|-17.56
+E|DesertColossus_Adult|9.44|102.02|0.15
+E|DesertColossus_Adult|-163.99|96.92|10.43
+E|DesertColossus_Child|9.44|102.02|0.15
+E|DesertColossus_Child|-164.87|114.12|37.24
+E|DesertColossus_Child|-164.29|114.24|-17.56
+E|DesertColossus_Child|-163.99|96.92|10.43
+E|DodongoCavern|0.00|104.00|48.75
+E|FireTemple|0.05|100.00|31.66
+E|ForestTemple|0.01|103.28|82.69
+E|GanonCastle|59.01|84.32|377.31
+E|GanonCastle|37.90|103.16|205.81
+E|GerudoFortress_Adult|-48.90|101.32|-118.37
+E|GerudoFortress_Adult|0.37|108.73|10.07
+E|GerudoFortress_Adult|-36.93|102.04|-3.59
+E|GerudoTrainingGround|-1.75|104.50|16.52
+E|GerudoValley_Adult|10.75|32.32|77.96
+E|GerudoValley_Adult|-75.91|106.00|-11.40
+E|GerudoValley_Adult|87.35|92.41|42.26
+E|GerudoValley_Child|10.75|32.32|77.96
+E|GerudoValley_Child|87.35|92.41|42.26
+E|GoronCity_Adult|1.75|121.50|49.50
+E|GoronCity_Adult|-0.15|102.50|-59.75
+E|GoronCity_Child|-0.15|102.50|-59.75
+E|GoronCity_Child|1.75|121.50|49.50
+E|Graveyard_Adult|-44.39|98.64|9.69
+E|Graveyard_Adult|-38.76|87.69|77.64
+E|Graveyard_Adult|77.90|108.93|2.55
+E|Graveyard_Child|77.90|108.93|2.55
+E|Graveyard_Child|-44.39|98.64|9.69
+E|HountedWasteland_Adult|127.11|98.25|63.45
+E|HountedWasteland_Adult|-119.09|101.78|-55.80
+E|HountedWasteland_Child|-119.09|101.78|-55.80
+E|HyruleCastle|12.30|107.27|-2.17
+E|HyruleField_Adult|225.72|158.25|145.66
+E|HyruleField_Adult|-265.80|138.81|378.69
+E|HyruleField_Adult|-187.36|104.75|500.20
+E|HyruleField_Adult|203.19|165.30|307.42
+E|HyruleField_Adult|215.51|157.61|157.73
+E|HyruleField_Adult|207.13|163.34|13.68
+E|HyruleField_Adult|-316.24|139.42|159.93
+E|HyruleField_Adult|-136.87|123.32|444.32
+E|HyruleField_Adult|0.01|154.08|28.14
+E|HyruleField_Child|-136.87|123.32|444.32
+E|HyruleField_Child|-316.24|139.42|159.93
+E|HyruleField_Child|0.01|154.08|28.14
+E|HyruleField_Child|225.72|158.25|145.66
+E|HyruleField_Child|-265.80|138.81|378.69
+E|HyruleField_Child|-187.36|104.75|500.20
+E|HyruleField_Child|207.13|163.34|13.68
+E|HyruleField_Child|215.51|157.61|157.73
+E|HyruleField_Child|203.19|165.30|307.42
+E|IceCavern|16.72|106.43|115.15
+E|IceCavern|-46.87|95.78|88.20
+E|InsideGanonCastle|-0.17|113.13|99.30
+E|InsideJabuJabuBelly|-0.27|92.90|6.46
+E|InsideTheDekuTree|0.22|100.40|20.56
+E|KakarikoVillage_Adult|8.14|101.77|68.57
+E|KakarikoVillage_Adult|21.82|104.16|44.40
+E|KakarikoVillage_Adult|-38.15|125.28|-33.20
+E|KakarikoVillage_Adult|-138.39|104.66|50.98
+E|KakarikoVillage_Adult|-0.13|86.69|44.86
+E|KakarikoVillage_Adult_Alternative|-0.13|86.69|44.86
+E|KakarikoVillage_Adult_Alternative|21.82|104.16|44.40
+E|KakarikoVillage_Adult_Alternative|-138.39|104.66|50.98
+E|KakarikoVillage_Adult_Alternative|-38.15|125.28|-33.20
+E|KakarikoVillage_Adult_Alternative|8.14|101.77|68.57
+E|KakarikoVillage_Child|-38.15|125.28|-33.20
+E|KakarikoVillage_Child|8.14|101.77|68.57
+E|KakarikoVillage_Child|-0.13|86.69|44.86
+E|KakarikoVillage_Child|-138.39|104.66|50.98
+E|KokiriForest_Adult|-134.55|115.13|-38.63
+E|KokiriForest_Adult|97.89|118.47|-28.80
+E|KokiriForest_Adult|-37.18|122.56|-77.59
+E|KokiriForest_Child|-134.55|115.13|-38.63
+E|KokiriForest_Child|97.89|118.47|-28.80
+E|KokiriForest_Child|-37.18|122.56|-77.59
+E|LostWood_Adult|24.00|100.53|-88.31
+E|LostWood_Adult|64.05|100.53|-72.00
+E|LostWood_Adult|7.57|100.53|-72.00
+E|LostWood_Adult|7.69|100.53|-24.00
+E|LostWood_Adult|0.00|100.53|-16.13
+E|LostWood_Adult|47.90|100.53|-7.65
+E|LostWood_Adult|64.02|100.53|-48.10
+E|LostWood_Adult|69.16|93.50|-25.60
+E|LostWood_Adult|47.90|100.53|-88.24
+E|LostWood_Adult|24.00|100.53|16.38
+E|LostWood_Adult|0.00|100.53|17.60
+E|LostWood_Adult|24.00|101.24|-57.95
+E|LostWood_Child|0.00|100.53|17.60
+E|LostWood_Child|64.02|100.53|-48.10
+E|LostWood_Child|24.00|100.53|16.38
+E|LostWood_Child|47.90|100.53|-88.24
+E|LostWood_Child|69.16|93.50|-25.60
+E|LostWood_Child|47.90|100.53|-7.65
+E|LostWood_Child|24.00|101.24|-57.95
+E|LostWood_Child|7.69|100.53|-24.00
+E|LostWood_Child|7.57|100.53|-72.00
+E|LostWood_Child|64.05|100.53|-72.00
+E|LostWood_Child|0.00|100.53|-16.13
+E|LostWood_Child|24.00|100.53|-88.31
+E|Market_Adult|-1.71|106.24|76.68
+E|Market_Adult|-1.41|102.10|-28.96
+E|Market_Child|-1.41|102.20|-28.96
+E|Market_Child|-1.71|106.24|76.68
+E|SacredForestMeadow_Adult|-6.98|120.90|-123.19
+E|SacredForestMeadow_Adult|-6.98|100.50|81.05
+E|SacredForestMeadow_Child|-6.98|100.50|81.05
+E|SacredForestMeadow_Child|-6.98|120.90|-123.19
+E|ShadowTemple|13.78|94.05|69.07
+E|SpiritTemple|55.75|131.92|48.48
+E|SpiritTemple|-55.75|131.92|48.48
+E|SpiritTemple|0.00|104.28|23.29
+E|WaterTemple|-4.50|117.89|52.46
+E|ZoraDomain_Adult|102.59|123.24|15.57
+E|ZoraDomain_Adult|-1.63|94.22|-2.40
+E|ZoraDomain_Adult|3.29|104.96|-48.89
+E|ZoraDomain_Adult_Alternative|3.29|104.96|-48.89
+E|ZoraDomain_Adult_Alternative|-1.63|94.22|-2.40
+E|ZoraDomain_Adult_Alternative|102.59|123.24|15.57
+E|ZoraDomain_Child|102.59|123.24|15.57
+E|ZoraDomain_Child|-1.63|94.22|-2.40
+E|ZoraDomain_Child|3.29|104.96|-48.89
+E|ZoraFountain_Adult|-27.60|96.89|-24.64
+E|ZoraFountain_Adult|48.52|108.47|-70.55
+E|ZoraFountain_Adult|52.43|87.22|-56.49
+E|ZoraFountain_Child|-27.60|96.89|-24.64
+E|ZoraRiver_Adult|-99.65|94.91|37.45
+E|ZoraRiver_Adult|145.85|132.65|-40.83
+E|ZoraRiver_Adult|122.57|118.14|-9.09
+E|ZoraRiver_Adult|-101.15|95.96|26.47
+E|ZoraRiver_Child|-101.15|95.96|26.47
+E|ZoraRiver_Child|-99.65|94.91|37.45
+E|ZoraRiver_Child|145.85|132.65|-40.83
+E|ZoraRiver_Child|122.57|118.14|-9.09

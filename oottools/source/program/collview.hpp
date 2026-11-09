@@ -22,6 +22,15 @@ namespace oot::collview {
 
     /* Called once per frame before the overlay present. */
     void OnFrame();
+    void OnFrameInner();
+    /* Time the last OnFrame took, in microseconds. */
+    u32 CostUs();
+
+    /* Surfaces filled with see-through stripes in their type color, within range (0 = off). */
+    void SetFillRange(float r);
+    float FillRange();
+    void SetFillStride(int px);
+    int FillStride();
 
     /* Floor under Link (terrain), highlighted in magenta when on. */
     void SetFloorHighlight(bool on);

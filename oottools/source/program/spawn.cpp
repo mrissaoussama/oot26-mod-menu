@@ -29,7 +29,12 @@ namespace oot::spawn {
         using CreateFn = bool (*)(void* mgr, const char* const* name, CreateArg* arg, void* outLink, u32 priority, void* res,
                                   void* param, void* unk7, bool sync, u32* outStatus, void** outRes);
 
-        struct Pending { char name[96]; float pos[3]; };
+        enum Op : u8 { OpSpawn, OpGive, OpRemove };
+        struct Pending { char name[96]; float pos[3]; Op op; bool equip; };
+        /* sead fixed string as the pouch code takes it: {char* top; s32 size; char buf[0x80]} with buf at +0x10. */
+        struct PouchName { char* top; s32 size; u32 pad; char buf[0x80]; };
+        constexpr u64 AddPouch = 0x110d570, AddPouchNotify = 0x110d0b0, RemovePouch = 0x33a4fa0;
+        constexpr u64 PouchMgrPtr = 0x4c7e0d0, NotifyMgrPtr = 0x4e6b718;
         constexpr int QueueSize = 8;
         Pending s_Queue[QueueSize];
         std::atomic<int> s_Head{0}, s_Tail{0};
@@ -48,17 +53,51 @@ namespace oot::spawn {
         }
     }
 
+    namespace {
+        bool Push(const char* name, const float* pos, Op op, bool equip) {
+            if (!name || !name[0]) return false;
+            int t = s_Tail.load();
+            if ((t + 1) % QueueSize == s_Head.load()) return false;
+            Pending& p = s_Queue[t];
+            int i = 0;
+            for (; name[i] && i < 95; i++) p.name[i] = name[i];
+            p.name[i] = 0;
+            if (pos) memcpy(p.pos, pos, sizeof(p.pos));
+            p.op = op;
+            p.equip = equip;
+            s_Tail.store((t + 1) % QueueSize);
+            return true;
+        }
+
+        void RunPouch(const Pending& p, u64 m) {
+            PouchName n{};
+            n.top = n.buf;
+            n.size = 0x80;
+            for (int i = 0; p.name[i] && i < 0x7F; i++) n.buf[i] = p.name[i];
+            if (p.op == OpGive) {
+                void* mgr = *reinterpret_cast<void* const*>(m + PouchMgrPtr);
+                if (!mgr) { SetStatus("pouch manager not ready"); return; }
+                using AddFn = u64 (*)(void*, PouchName*, u64, u64, u64, u64, u64, u64, u64);
+                u64 ok = reinterpret_cast<AddFn>(m + AddPouch)(mgr, &n, 0, 1, 0, 0, 0, p.equip ? 1 : 0, 0);
+                void* nm = *reinterpret_cast<void* const*>(m + NotifyMgrPtr);
+                if (nm) reinterpret_cast<void (*)(void*, PouchName*, u64, u64)>(m + AddPouchNotify)(nm, &n, ok & 1, 0);
+                SetStatus((ok & 1) ? "given: " : "give failed: ", p.name);
+            } else {
+                void* mgr = *reinterpret_cast<void* const*>(m + PouchMgrPtr);
+                if (!mgr) { SetStatus("pouch manager not ready"); return; }
+                reinterpret_cast<u64 (*)(void*, PouchName*, u64, u64, u64, u64)>(m + RemovePouch)(mgr, &n, 1, 0, 0, 0);
+                SetStatus("removed: ", p.name);
+            }
+            Line l; l << "[oottools] pouch " << (p.op == OpGive ? "give " : "remove ") << p.name;
+        }
+    }
+
+    bool Give(const char* item, bool equip) { return Push(item, nullptr, OpGive, equip); }
+    bool Remove(const char* item) { return Push(item, nullptr, OpRemove, false); }
+
     bool Request(const char* name, const float pos[3]) {
-        if (!name || !name[0]) return false;
-        int t = s_Tail.load();
-        if ((t + 1) % QueueSize == s_Head.load()) return false;
-        Pending& p = s_Queue[t];
-        int i = 0;
-        for (; name[i] && i < 95; i++) p.name[i] = name[i];
-        p.name[i] = 0;
-        memcpy(p.pos, pos, sizeof(p.pos));
-        s_Tail.store((t + 1) % QueueSize);
-        SetStatus("queued ", p.name);
+        if (!Push(name, pos, OpSpawn, false)) return false;
+        SetStatus("queued ", name);
         return true;
     }
 
@@ -78,6 +117,7 @@ namespace oot::spawn {
             int h = s_Head.load();
             Pending& p = s_Queue[h];
             u64 m = mem::MainBase();
+            if (p.op != OpSpawn) { RunPouch(p, m); s_Head.store((h + 1) % QueueSize); continue; }
             void* mgr = *reinterpret_cast<void* const*>(m + ActorMgrPtr);
             if (!mgr) { SetStatus("actor manager not ready"); s_Head.store((h + 1) % QueueSize); continue; }
             CreateArg a{};

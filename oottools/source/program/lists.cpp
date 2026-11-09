@@ -1,5 +1,6 @@
 #include "lists.hpp"
 #include "spawn.hpp"
+#include "travel.hpp"
 #include "overlay.hpp"
 #include "pad.hpp"
 #include "game.hpp"
@@ -15,7 +16,7 @@ namespace oot::lists {
 
         constexpr u32 White = 0xFFFFFFFF, Gray = 0xFFA0A0A0, Yellow = 0xFF40E0FF, Green = 0xFF60FF60, Red = 0xFF6060FF;
         constexpr u32 CursorBg = 0xF0704020, PickerBg = 0xF0303060;
-        constexpr int PageRows = 12;
+        constexpr int PageRows = overlay::Rows - 9;
 
         struct Fmt {
             char b[96];
@@ -37,10 +38,10 @@ namespace oot::lists {
             }
         };
 
-        char s_Status[64];
+        char s_Status[128];
         void SetStatus(const char* s) {
             int i = 0;
-            for (; s[i] && i < 63; i++) s_Status[i] = s[i];
+            for (; s[i] && i < 127; i++) s_Status[i] = s[i];
             s_Status[i] = 0;
         }
 
@@ -80,12 +81,12 @@ namespace oot::lists {
             bool dirty = true;
             int repeat;
         };
-        ListState s_State[3];
+        ListState s_State[4];
 
         /* Filtered indices (shared buffer per list). */
         constexpr int MaxItems = 14000;
-        u32 s_Filtered[3][MaxItems];
-        int s_FilteredCount[3];
+        u32 s_Filtered[4][MaxItems];
+        int s_FilteredCount[4];
 
         /* Spawner data: sd:/oottools/actors.txt "name|english|category". */
         constexpr u64 SpawnFileSize = 512 << 10;
@@ -134,6 +135,25 @@ namespace oot::lists {
                 if (i < n) buf[i++] = 0;
             }
             return count;
+        }
+
+        /* Travel: sd:/oottools/travel.txt, "S|map|spawn|event|label" and "E|map|x|y|z" lines. */
+        constexpr u64 TravelFileSize = 96 << 10;
+        char s_TravelFile[TravelFileSize];
+        constexpr int MaxTravel = 1024;
+        u32 s_TravelLine[MaxTravel];
+        int s_TravelCount = -1;
+
+        void LoadTravel() {
+            s64 n = sdfs::ReadAll("sd:/oottools/travel.txt", s_TravelFile, TravelFileSize - 1);
+            s_TravelCount = 0;
+            if (n <= 0) return;
+            s_TravelFile[n] = 0;
+            travel::LoadExits(s_TravelFile);
+            static u32 lines[MaxTravel * 2];
+            int all = SplitLines(s_TravelFile, n, lines, MaxTravel * 2);
+            for (int i = 0; i < all && s_TravelCount < MaxTravel; i++)
+                if (s_TravelFile[lines[i]] == 'S') s_TravelLine[s_TravelCount++] = lines[i];
         }
 
         void LoadSpawn() {
@@ -226,6 +246,11 @@ namespace oot::lists {
                     }
                     s_Filtered[ki][n++] = u32(i);
                 }
+            } else if (k == Kind::Travel) {
+                for (int i = 0; i < s_TravelCount && n < MaxItems; i++) {
+                    if (!Contains(s_TravelFile + s_TravelLine[i], 200, st.filter)) continue;
+                    s_Filtered[ki][n++] = u32(i);
+                }
             } else {
                 for (int i = 0; i < s_ActorAllCount && n < MaxItems; i++) {
                     if (HiddenActor(s_ActorAll[i])) continue;
@@ -310,6 +335,7 @@ namespace oot::lists {
     void Enter(Kind k) {
         if (k == Kind::Spawner && s_SpawnCount < 0) LoadSpawn();
         if (k == Kind::Flags && s_FlagCount < 0) LoadFlags();
+        if (k == Kind::Travel && s_TravelCount < 0) LoadTravel();
         if (k == Kind::Actors) {
             if (actors::ScanPercent() < 0) actors::StartScan();
             s_ActorRefresh = 0;
@@ -354,11 +380,31 @@ namespace oot::lists {
                     if (!spawn::InFrontOfLink(3.0f, 0.5f, pos)) SetStatus("Link not found");
                     else { Fmt f; f.S(spawn::Request(name, pos) ? "spawning " : "spawn queue full: ").S(name); SetStatus(f.b); }
                 }
+                if (item >= 0 && (Pressed(now, prev, pad::R) || Pressed(now, prev, pad::L))) {
+                    char name[64];
+                    Field(s_SpawnFile + s_SpawnLine[item], 0, name, sizeof(name));
+                    bool give = Pressed(now, prev, pad::R);
+                    bool ok = give ? spawn::Give(name, false) : spawn::Remove(name);
+                    Fmt f; f.S(ok ? (give ? "giving " : "removing ") : "queue full: ").S(name).S(" (inventory)"); SetStatus(f.b);
+                }
                 if (item >= 0 && Pressed(now, prev, pad::X)) {
                     char name[64];
                     Field(s_SpawnFile + s_SpawnLine[item], 0, name, sizeof(name));
                     if (actors::ScanPercent() < 0 && actors::DropCount() == 0) { actors::StartScan(); SetStatus("scanning drop slots, press A again when done"); }
                     else { Fmt f; f.S(name).S(" in ").I(actors::SetDrops(name)).S(" drops: break a pot"); SetStatus(f.b); }
+                }
+                break;
+            case Kind::Travel:
+                if (Pressed(now, prev, pad::Y)) travel::Cancel();
+                if (item >= 0 && Pressed(now, prev, pad::A)) {
+                    const char* l = s_TravelFile + s_TravelLine[item];
+                    char map[64], spawn[64], event[64];
+                    Field(l, 1, map, sizeof(map));
+                    Field(l, 2, spawn, sizeof(spawn));
+                    Field(l, 3, event, sizeof(event));
+                    travel::Arm(map, spawn, event);
+                    SetStatus(travel::Status());
+                    return false;
                 }
                 break;
             case Kind::Flags:
@@ -406,6 +452,7 @@ namespace oot::lists {
                 if (s_NamedOnly) title.S(" named");
                 if (!gamedata::Ready()) title.S(" (GameData not found)");
                 break;
+            case Kind::Travel: title.S("Travel"); if (travel::Armed()) title.S(" (armed)"); break;
         }
         title.S("  ").I(page + 1).S("/").I(pages).S("  n=").I(count);
         if (st.filter[0]) title.S("  \"").S(st.filter).S("\"");
@@ -418,6 +465,14 @@ namespace oot::lists {
             if (k == Kind::Actors) {
                 const auto& a = s_ActorAll[item];
                 line.F(a.dist).S("m  ").S(a.name);
+            } else if (k == Kind::Travel) {
+                char map[48], spawn[48], label[48];
+                const char* l = s_TravelFile + s_TravelLine[item];
+                Field(l, 1, map, sizeof(map));
+                Field(l, 2, spawn, sizeof(spawn));
+                Field(l, 4, label, sizeof(label));
+                line.S(map).S("  ").S(spawn);
+                if (label[0] && label[0] != 'o') line.S("  (").S(label).S(")");
             } else if (k == Kind::Spawner) {
                 char name[40], eng[32];
                 const char* l = s_SpawnFile + s_SpawnLine[item];
@@ -443,8 +498,9 @@ namespace oot::lists {
         Fmt help;
         switch (k) {
             case Kind::Actors: help.S("A go X del Y frz R scan - sys + find"); break;
-            case Kind::Spawner: help.S("A spawn X pot drops Y restore - cat + find"); break;
+            case Kind::Spawner: help.S("A spawn  X pot drops  Y restore  R give item  L remove item  - category  + find"); break;
             case Kind::Flags: help.S("A toggle/+1 Y -1 X changes - type R named + find"); break;
+            case Kind::Travel: help.S("A travel (menu closes, Link enters the nearest exit)  Y cancel  + find"); break;
         }
         overlay::Put(1, overlay::Rows - 3, help.b, Gray);
         overlay::Put(1, overlay::Rows - 4, "Lt/Rt page  ZL first  ZR last", Gray);

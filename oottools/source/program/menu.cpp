@@ -14,6 +14,7 @@
 #include "freecam.hpp"
 #include "collview.hpp"
 #include "terrain.hpp"
+#include "travel.hpp"
 #include <cstring>
 
 namespace oot::menu {
@@ -27,7 +28,7 @@ namespace oot::menu {
         int s_Combo;
         u64 OpenCombo() { return Combos[s_Combo].hold | pad::Down; }
 
-        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces };
+        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces, Travel };
 
         bool s_Open;
         bool s_PendingRecord;
@@ -48,7 +49,8 @@ namespace oot::menu {
 
         /* Collision view page. */
         enum ViewItem { ViewOn, ViewRange, ViewWidth, ViewFloor, ViewZonesItem, ViewSurfacesItem, ViewPieces, ViewItems };
-        enum SurfItem { SurfRange, SurfCat0, SurfItems = SurfCat0 + terrain::CatCount };
+        enum SurfItem { SurfRange, SurfFill, SurfStride, SurfCat0, SurfItems = SurfCat0 + terrain::CatCount };
+        constexpr int FillRanges[] = {0, 3, 6, 10, 15};
         constexpr int Ranges[] = {20, 40, 80, 150};
         constexpr int TerrainRanges[] = {6, 12, 20, 30};
         u64 s_FcPrev;
@@ -72,21 +74,21 @@ namespace oot::menu {
         int s_PageCursor[16];
         u64 s_Prev;
         int s_RepeatFrames;
-        char s_Status[64];
+        char s_Status[128];
 
         char s_Files[32][64];
         int s_FileCount = -2; /* -2 not listed yet, -1 sd unavailable */
 
         /* Small formatting helpers into a fixed buffer. */
         struct Fmt {
-            char b[64];
+            char b[128];
             int n = 0;
-            Fmt& S(const char* s) { while (*s && n < 63) b[n++] = *s++; b[n] = 0; return *this; }
+            Fmt& S(const char* s) { while (*s && n < 127) b[n++] = *s++; b[n] = 0; return *this; }
             Fmt& I(s64 v) {
                 char d[24]; int k = 0; bool neg = v < 0; u64 u = neg ? -v : v;
                 do { d[k++] = '0' + u % 10; u /= 10; } while (u);
                 if (neg) S("-");
-                while (k && n < 63) b[n++] = d[--k];
+                while (k && n < 127) b[n++] = d[--k];
                 b[n] = 0;
                 return *this;
             }
@@ -126,7 +128,7 @@ namespace oot::menu {
 
         int ItemCount() {
             switch (s_Page) {
-                case Page::Main: return 10;
+                case Page::Main: return 11;
                 case Page::View: return ViewItems;
                 case Page::ViewZones: return collview::KindCount;
                 case Page::ViewSurfaces: return SurfItems;
@@ -160,6 +162,8 @@ namespace oot::menu {
             settings::SetInt("view_floor", collview::FloorHighlight());
             settings::SetInt("terrain_mask", int(terrain::Mask()));
             settings::SetInt("terrain_range", int(terrain::Range()));
+            settings::SetInt("fill_range", int(collview::FillRange()));
+            settings::SetInt("fill_stride", collview::FillStride());
             for (int i = 0; i < Slots; i++) {
                 if (!s_SlotUsed[i]) continue;
                 char key[8] = {'p', 'o', 's', char('1' + i), 0};
@@ -202,6 +206,8 @@ namespace oot::menu {
             collview::SetFloorHighlight(settings::GetInt("view_floor", 1));
             terrain::SetMask(u32(settings::GetInt("terrain_mask", int(terrain::Mask()))));
             terrain::SetRange(float(settings::GetInt("terrain_range", 12)));
+            collview::SetFillRange(float(settings::GetInt("fill_range", 0)));
+            collview::SetFillStride(settings::GetInt("fill_stride", 6));
             for (int i = 0; i < Slots; i++) {
                 char key[8] = {'p', 'o', 's', char('1' + i), 0};
                 const char* v = settings::Get(key);
@@ -225,16 +231,17 @@ namespace oot::menu {
             if (p == Page::Actors) lists::Enter(lists::Kind::Actors);
             if (p == Page::Spawner) lists::Enter(lists::Kind::Spawner);
             if (p == Page::Flags) lists::Enter(lists::Kind::Flags);
+            if (p == Page::Travel) lists::Enter(lists::Kind::Travel);
             if (p == Page::Collision && collision::ScanPercent() < 0) collision::StartScan(40.0f);
         }
 
         void SaveRecording() {
             u64 size = 0;
             const char* text = pad::RecordStop(&size);
-            char path[96];
+            char path[128];
             for (int i = 1; i < 1000; i++) {
                 Fmt f; f.S(sdfs::TasDir).S("/rec").I(i).S(".txt");
-                strncpy(path, f.b, sizeof(path));
+                memcpy(path, f.b, sizeof(path));
                 if (!sdfs::Exists(path)) break;
             }
             bool ok = sdfs::WriteAll(path, text, size);
@@ -253,8 +260,9 @@ namespace oot::menu {
                     else if (s_Cursor == 4) Enter(Page::Flags);
                     else if (s_Cursor == 5) Enter(Page::View);
                     else if (s_Cursor == 6) { freecam::SetActive(!freecam::Active()); SetStatus(freecam::Status()); if (freecam::Active()) Toggle(); }
-                    else if (s_Cursor == 7) Enter(Page::Watches);
-                    else if (s_Cursor == 8) Enter(Page::Settings);
+                    else if (s_Cursor == 7) Enter(Page::Travel);
+                    else if (s_Cursor == 8) Enter(Page::Watches);
+                    else if (s_Cursor == 9) Enter(Page::Settings);
                     else Toggle();
                     break;
                 case Page::Tas:
@@ -312,6 +320,12 @@ namespace oot::menu {
                         int n = sizeof(TerrainRanges) / sizeof(TerrainRanges[0]), i = 0;
                         while (i < n && TerrainRanges[i] <= int(terrain::Range())) i++;
                         terrain::SetRange(float(TerrainRanges[i % n]));
+                    } else if (s_Cursor == SurfFill) {
+                        int n = sizeof(FillRanges) / sizeof(FillRanges[0]), i = 0;
+                        while (i < n && FillRanges[i] <= int(collview::FillRange())) i++;
+                        collview::SetFillRange(float(FillRanges[i % n]));
+                    } else if (s_Cursor == SurfStride) {
+                        collview::SetFillStride(collview::FillStride() >= 12 ? 3 : collview::FillStride() + 3);
                     } else terrain::SetMask(terrain::Mask() ^ (1u << (s_Cursor - SurfCat0)));
                     SaveSettings();
                     break;
@@ -393,6 +407,7 @@ namespace oot::menu {
             if (s_Page == Page::Actors) { *k = lists::Kind::Actors; return true; }
             if (s_Page == Page::Spawner) { *k = lists::Kind::Spawner; return true; }
             if (s_Page == Page::Flags) { *k = lists::Kind::Flags; return true; }
+            if (s_Page == Page::Travel) { *k = lists::Kind::Travel; return true; }
             return false;
         }
 
@@ -400,7 +415,10 @@ namespace oot::menu {
             u64 now = pad::LatestReal().buttons;
             lists::Kind lk;
             if (ListPage(&lk)) {
-                if (!lists::Input(lk, now, s_Prev)) Back();
+                if (!lists::Input(lk, now, s_Prev)) {
+                    if (s_Page == Page::Travel && travel::Armed()) { SetStatus(travel::Status()); Toggle(); }
+                    else Back();
+                }
                 s_Prev = now;
                 return;
             }
@@ -465,9 +483,10 @@ namespace oot::menu {
                     Item(row++, 4, "Flags");
                     Item(row++, 5, "Collision view");
                     Item(row++, 6, freecam::Active() ? "Freecam: ON" : "Freecam", freecam::Active() ? Green : White);
-                    Item(row++, 7, "Watches");
-                    Item(row++, 8, "Settings");
-                    Item(row++, 9, "Close");
+                    Item(row++, 7, "Travel (any map / spawn point)");
+                    Item(row++, 8, "Watches");
+                    Item(row++, 9, "Settings");
+                    Item(row++, 10, "Close");
                     break;
                 case Page::Link: {
                     overlay::Put(1, row++, "Link", Yellow);
@@ -515,12 +534,13 @@ namespace oot::menu {
                 case Page::Actors: lists::Draw(lists::Kind::Actors, row); break;
                 case Page::Spawner: lists::Draw(lists::Kind::Spawner, row); break;
                 case Page::Flags: lists::Draw(lists::Kind::Flags, row); break;
+                case Page::Travel: lists::Draw(lists::Kind::Travel, row); break;
                 case Page::View: {
                     overlay::Put(1, row++, "Collision view (drawn over the game)", Yellow);
                     {
                         Fmt m; m.S("map ").S(collview::Map()[0] ? collview::Map() : "?");
                         if (collview::Loaded() < 0) m.S("  geom.bin missing");
-                        else m.S("  edges ").I(collview::Loaded()).S("  drawn ").I(collview::Drawn()).S("  rects ").I(overlay::WireRects());
+                        else m.S("  edges ").I(collview::Loaded()).S("  drawn ").I(collview::Drawn()).S("  rects ").I(overlay::WireRects()).S("  ").I(collview::CostUs() / 100).S("/10 ms");
                         overlay::Put(2, row++, m.b, Gray);
                     }
                     {
@@ -555,7 +575,11 @@ namespace oot::menu {
                 case Page::ViewSurfaces: {
                     overlay::Put(1, row++, "Surfaces (map terrain, outlines by type)", Yellow);
                     Fmt f; f.S("floor: ").S(collview::FloorText()); overlay::Put(2, row++, f.b, 0xFFFF80FF);
-                    Fmt r; r.S("Range: ").I(int(terrain::Range())).S(" units"); Item(row++, SurfRange, r.b);
+                    Fmt r; r.S("Outline range: ").I(int(terrain::Range())).S(" units"); Item(row++, SurfRange, r.b);
+                    Fmt fr; fr.S("Color fill range: ");
+                    if (collview::FillRange() > 0) fr.I(int(collview::FillRange())).S(" units"); else fr.S("off");
+                    Item(row++, SurfFill, fr.b);
+                    Fmt fs; fs.S("Fill density: every ").I(collview::FillStride()).S(" px (lower = more solid)"); Item(row++, SurfStride, fs.b);
                     static constexpr u32 CatColors[terrain::CatCount] = {
                         0xFF3CA06E, 0xFFC8008C, 0xFFC8DC28, 0xFF006EFF, 0xFFE6783C, 0xFFFFEBBE, 0xFF3CFF3C, 0xFF50E6FF, 0xFF909090,
                     };
@@ -584,7 +608,7 @@ namespace oot::menu {
                     /* radar: top-down, Link in the middle, 1 px = 0.125 m (25 m across) */
                     {
                         auto li = game::ReadLink();
-                        int R = 100, cx = overlay::Cols * 8 - R - 6, cy = 3 * 16 + R;
+                        int R = 100, cx = 48 * 8 - R - 6, cy = 3 * 16 + R;
                         overlay::Frame(cx - R, cy - R, 2 * R, 2 * R, 0xFF808080);
                         overlay::Circle(cx, cy, 3, 0xFFFFFFFF, true);
                         for (int i = s_CollShown - 1; i >= 0; i--) {
@@ -679,7 +703,7 @@ namespace oot::menu {
         auto e = pad::Effective();
         int ctrlRows = s_Ctrl == 1 ? 3 : s_Ctrl == 2 ? 4 : 0;
         int ctrlW = s_Ctrl == 1 ? 152 : s_Ctrl == 2 ? 228 : 0;
-        int textCols = ctrlRows ? (overlay::Cols * 8 - ctrlW - 8) / 8 : overlay::Cols;
+        int textCols = ctrlRows ? (overlay::HudCols * 8 - ctrlW - 8) / 8 : overlay::HudCols;
         int row = 0;
         auto line = [&](const char* t, u32 color) {
             char buf[64];
@@ -731,7 +755,7 @@ namespace oot::menu {
         }
         int rows = row > ctrlRows ? row : ctrlRows;
         if (rows == 0) rows = 1;
-        if (ctrlRows) DrawController(overlay::Cols * 8 - ctrlW - 4, 2, s_Ctrl == 1 ? 2 : 3, e);
+        if (ctrlRows) DrawController(overlay::HudCols * 8 - ctrlW - 4, 2, s_Ctrl == 1 ? 2 : 3, e);
         overlay::SetHudRows(rows);
         overlay::SetHudCorner(s_Corner);
     }

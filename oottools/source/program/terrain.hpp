@@ -23,6 +23,9 @@ namespace oot::terrain {
     /* Calls fn for every edge to draw within range of center. Returns the number of edges. */
     using EdgeFn = void (*)(const float a[3], const float b[3], int color);
     int Draw(const float center[3], EdgeFn fn);
+    /* Surface fill: calls fn for each triangle of an enabled category within fillRange of center. */
+    using FillFn = void (*)(const float v[9], int color);
+    int Fill(const float center[3], float fillRange, FillFn fn);
 
     struct Floor {
         bool valid;

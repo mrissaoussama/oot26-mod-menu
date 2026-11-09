@@ -6,8 +6,10 @@
    and a pre-recorded command copies that buffer into the window texture right before present. */
 namespace oot::overlay {
 
-    constexpr int Cols = 48;
-    constexpr int Rows = 22;
+    constexpr int Cols = 72;
+    constexpr int Rows = 30;
+    /* The HUD only copies this many columns (it sits over the game). */
+    constexpr int HudCols = 48;
 
     /* NVN plumbing, called from the proc address hook in main.cpp. */
     void SetGetProcAddress(void* (*fn)(void*, const char*));

@@ -63,7 +63,7 @@ namespace oot::overlay {
         constexpr int DynSlices = 3;
         constexpr u64 DynCmdBytes = 0x140000;
         constexpr u64 DynCtrlBytes = 0x10000;
-        constexpr int MaxWire = 12000;
+        constexpr int MaxWire = 6000;
         alignas(0x1000) u8 s_SolidMem[SolidPoolBytes];
         alignas(0x1000) u8 s_DynCmdMem[DynCmdBytes * DynSlices];
         alignas(0x1000) u8 s_DynCtrlMem[DynCtrlBytes * DynSlices];
@@ -109,6 +109,7 @@ namespace oot::overlay {
         std::atomic<bool> s_Visible{false};
         std::atomic<bool> s_Hud{false};
         std::atomic<bool> s_Dirty{true};
+        bool s_LastFull;
 
         constexpr u32 Background = 0xE0181410;
 
@@ -195,8 +196,8 @@ namespace oot::overlay {
             return true;
         }
 
-        void CopyRect(int rows, int corner, int& x, int& y, int& w, int& h) {
-            w = PixW * s_Scale;
+        void CopyRect(int rows, int cols, int corner, int& x, int& y, int& w, int& h) {
+            w = cols * font::Width * s_Scale;
             h = rows * font::Height * s_Scale;
             int m = 24 * s_Scale;
             x = (corner & 1) ? int(s_Width) - w - m : m;
@@ -218,7 +219,7 @@ namespace oot::overlay {
         void Record() {
             int n = s_TextureCount.load();
             int x, y, w, h;
-            CopyRect(Rows, 0, x, y, w, h);
+            CopyRect(Rows, Cols, 0, x, y, w, h);
             for (int i = 0; i < n; i++) s_Handles[i] = RecordCopy(s_Textures[i], x, y, w, h);
             s_HudValid = 0;
             s_RecordedGeneration = s_TexturesGeneration.load();
@@ -230,7 +231,7 @@ namespace oot::overlay {
             if (s_HudValid & (1u << rows)) return true;
             if (s_Recordings + MaxTextures > MaxRecordings) return false;
             int x, y, w, h;
-            CopyRect(rows, corner, x, y, w, h);
+            CopyRect(rows, HudCols, corner, x, y, w, h);
             for (int i = 0; i < s_TextureCount.load(); i++) s_HudHandles[i][rows] = RecordCopy(s_Textures[i], x, y, w, h);
             s_HudValid |= 1u << rows;
             return true;
@@ -251,16 +252,16 @@ namespace oot::overlay {
             }
         }
 
-        void Render(int rows) {
+        void Render(int rows, int cols) {
             int s = s_Scale;
-            int width = PixW * s;
+            int width = cols * font::Width * s;
             u64 pitch = u64(width) * s_Bpp;
             u8* base = s_PixelMem;
             for (int r = 0; r < rows; r++) {
                 for (int gy = 0; gy < font::Height; gy++) {
                     for (int sy = 0; sy < s; sy++) {
                         u8* row = base + (u64(r * font::Height + gy) * s + sy) * pitch;
-                        for (int c = 0; c < Cols; c++) {
+                        for (int c = 0; c < cols; c++) {
                             char ch = s_Chars[r][c];
                             u8 bits = (ch >= font::First && ch <= font::Last) ? font::Glyphs[ch - font::First][gy] : 0;
                             u32 fg = s_Colors[r][c];
@@ -275,26 +276,27 @@ namespace oot::overlay {
             }
         }
 
-        void Plot(int x, int y, u32 color, int maxRows) {
+        void Plot(int x, int y, u32 color, int maxRows, int cols) {
             int s = s_Scale;
-            if (x < 0 || y < 0 || x >= PixW || y >= maxRows * font::Height) return;
-            u64 pitch = u64(PixW * s) * s_Bpp;
+            int pw = cols * font::Width;
+            if (x < 0 || y < 0 || x >= pw || y >= maxRows * font::Height) return;
+            u64 pitch = u64(pw * s) * s_Bpp;
             for (int sy = 0; sy < s; sy++) {
                 u8* row = s_PixelMem + (u64(y) * s + sy) * pitch;
                 for (int sx = 0; sx < s; sx++) PutPixel(row, x * s + sx, color);
             }
         }
 
-        void RenderPrims(int rows) {
+        void RenderPrims(int rows, int cols) {
             for (int i = 0; i < s_PrimCount; i++) {
                 const Prim& p = s_Prims[i];
                 switch (p.kind) {
                     case 0:
-                        for (int y = p.y; y < p.y + p.h; y++) for (int x = p.x; x < p.x + p.w; x++) Plot(x, y, p.color, rows);
+                        for (int y = p.y; y < p.y + p.h; y++) for (int x = p.x; x < p.x + p.w; x++) Plot(x, y, p.color, rows, cols);
                         break;
                     case 1:
-                        for (int x = p.x; x < p.x + p.w; x++) { Plot(x, p.y, p.color, rows); Plot(x, p.y + p.h - 1, p.color, rows); }
-                        for (int y = p.y; y < p.y + p.h; y++) { Plot(p.x, y, p.color, rows); Plot(p.x + p.w - 1, y, p.color, rows); }
+                        for (int x = p.x; x < p.x + p.w; x++) { Plot(x, p.y, p.color, rows, cols); Plot(x, p.y + p.h - 1, p.color, rows, cols); }
+                        for (int y = p.y; y < p.y + p.h; y++) { Plot(p.x, y, p.color, rows, cols); Plot(p.x + p.w - 1, y, p.color, rows, cols); }
                         break;
                     default: {
                         int r = p.w;
@@ -302,7 +304,7 @@ namespace oot::overlay {
                             for (int x = -r; x <= r; x++) {
                                 int d = x * x + y * y;
                                 bool in = p.kind == 3 ? d <= r * r : (d <= r * r && d >= (r - 1) * (r - 1));
-                                if (in) Plot(p.x + x, p.y + y, p.color, rows);
+                                if (in) Plot(p.x + x, p.y + y, p.color, rows, cols);
                             }
                     }
                 }
@@ -385,7 +387,7 @@ namespace oot::overlay {
         if (!full && !s_Hud.load()) return;
         int rows = full ? Rows : s_HudRowsWanted.load();
         if (!full && !EnsureHud(rows, s_HudCornerWanted.load())) return;
-        if (s_Dirty.exchange(false)) { Render(rows); RenderPrims(rows); }
+        if (s_Dirty.exchange(false) || full != s_LastFull) { int cols = full ? Cols : HudCols; Render(rows, cols); RenderPrims(rows, cols); s_LastFull = full; }
         QueueSubmitCommands(queue, 1, full ? &s_Handles[index] : &s_HudHandles[index][rows]);
     }
 

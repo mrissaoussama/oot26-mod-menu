@@ -13,6 +13,11 @@ namespace oot::spawn {
     /* Spawn point dist units in front of Link (camera forward on the ground plane), at his height + up. */
     bool InFrontOfLink(float dist, float up, float out[3]);
 
+    /* Inventory through the game's own pouch code (PracticeROM FINDINGS 3): AddPouch main+0x110d570 and its
+       notify, or the removal main+0x33a4fa0. Queued like spawns. */
+    bool Give(const char* item, bool equip);
+    bool Remove(const char* item);
+
     /* Called from the game's update thread once per frame. */
     void Service();
 

@@ -39,6 +39,9 @@ namespace oot::collview {
         float s_Range = 40.0f;
         int s_Thick = 2;
         bool s_FloorHighlight = true;
+        float s_FillRange = 0;
+        int s_FillStride = 6;
+        u32 s_CostUs;
         char s_FloorText[96];
         u32 s_FloorFrame;
 
@@ -127,6 +130,45 @@ namespace oot::collview {
         }
     }
 
+    namespace {
+        /* Stripes every s_FillStride pixels across the projected triangle. */
+        void FillTri(const float v[9], int color) {
+            const Proj& P = *s_Proj;
+            float sx[3], sy[3];
+            for (int k = 0; k < 3; k++) {
+                float vv[3];
+                P.View(v + k * 3, vv);
+                if (-vv[2] < 0.1f) return;
+                P.Screen(vv, sx[k], sy[k]);
+                if (sx[k] < -1e4f || sx[k] > 1e4f || sy[k] < -1e4f || sy[k] > 1e4f) return;
+            }
+            float ymin = sy[0], ymax = sy[0];
+            for (int k = 1; k < 3; k++) { if (sy[k] < ymin) ymin = sy[k]; if (sy[k] > ymax) ymax = sy[k]; }
+            if (ymin < 0) ymin = 0;
+            if (ymax > P.H - 1) ymax = P.H - 1;
+            int st = s_FillStride;
+            int y0 = (int(ymin) + st - 1) / st * st;
+            for (int y = y0; y <= int(ymax); y += st) {
+                float fy = float(y) + 0.5f, xl = 1e9f, xr = -1e9f;
+                for (int k = 0; k < 3; k++) {
+                    int j = (k + 1) % 3;
+                    float a = sy[k], b = sy[j];
+                    if ((fy < a) == (fy < b)) continue;
+                    float x = sx[k] + (fy - a) / (b - a) * (sx[j] - sx[k]);
+                    if (x < xl) xl = x;
+                    if (x > xr) xr = x;
+                }
+                if (xr < xl) continue;
+                overlay::WireBox(int(xl), y, int(xr) - int(xl) + 1, 2, color);
+            }
+        }
+    }
+
+    void SetFillRange(float r) { s_FillRange = r < 0 ? 0 : r > 20 ? 20 : r; }
+    float FillRange() { return s_FillRange; }
+    void SetFillStride(int px) { s_FillStride = px < 3 ? 3 : px > 16 ? 16 : px; }
+    int FillStride() { return s_FillStride; }
+
     const char* KindName(int k) { return k >= 0 && k < KindCount ? Names[k] : "?"; }
     void SetEnabled(bool on) { s_Enabled = on; }
     bool Enabled() { return s_Enabled; }
@@ -144,6 +186,15 @@ namespace oot::collview {
     int Drawn() { return s_Drawn; }
 
     void OnFrame() {
+        u64 t0 = svcGetSystemTick();
+        OnFrameInner();
+        u64 dt = svcGetSystemTick() - t0;
+        s_CostUs = u32(dt * 1000000 / 19200000);
+    }
+
+    u32 CostUs() { return s_CostUs; }
+
+    void OnFrameInner() {
         if (!s_Enabled) {
             if (s_WasDrawing) { overlay::WireClear(); s_WasDrawing = false; }
             s_Drawn = 0;
@@ -178,6 +229,7 @@ namespace oot::collview {
         }
         s_Proj = &P;
         terrain::Update(s_Map, center);
+        if (s_FillRange > 0) terrain::Fill(center, s_FillRange, FillTri);
         s_Drawn += terrain::Draw(center, [](const float a[3], const float b[3], int color) { DrawEdge(*s_Proj, a, b, color); });
         if (li.valid && (s_FloorFrame++ % 6) == 0) {
             s_Floor = terrain::Under(li.pos);

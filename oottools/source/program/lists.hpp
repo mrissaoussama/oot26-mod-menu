@@ -6,7 +6,7 @@
    character picker, category filters. */
 namespace oot::lists {
 
-    enum class Kind { Actors, Spawner, Flags };
+    enum class Kind { Actors, Spawner, Flags, Travel };
 
     void Enter(Kind k);
     /* Handles the input for the page. Returns false when the page should be left (B with no picker open). */

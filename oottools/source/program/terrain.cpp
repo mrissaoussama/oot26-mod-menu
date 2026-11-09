@@ -25,7 +25,12 @@ namespace oot::terrain {
         char s_Map[64];
         int s_State; /* 0 none, 1 ok, -1 missing */
 
-        struct Cell { int ix, iz; u32 start, count; float x0, y0, z0; };
+        struct Cell { int ix, iz; u32 start, count; float x0, y0, z0; u32 edgeStart, edgeCount; };
+        /* Edges to draw, decoded once when a cell loads. */
+        struct WEdge { float a[3], b[3]; u8 color, cat; bool crease; u8 pad; };
+        constexpr int MaxWEdges = 160000;
+        WEdge s_WEdges[MaxWEdges];
+        u32 s_WEdgeCount;
         Cell s_Cells[MaxCells];
         int s_CellCount;
         Tri s_Tris[MaxTris];
@@ -150,6 +155,7 @@ namespace oot::terrain {
         void LoadCells(int cx, int cz, int radius) {
             s_CellCount = 0;
             s_TriCount = 0;
+            s_WEdgeCount = 0;
             /* Rings outward so the nearest cells win if the buffer fills up. */
             for (int ring = 0; ring <= radius; ring++) {
                 for (int dz = -ring; dz <= ring; dz++) {
@@ -163,9 +169,29 @@ namespace oot::terrain {
                         if (sdfs::ReadAt(s_Path, e.offset, &baseY, 4) != 4) continue;
                         s64 want = s64(e.count) * s64(sizeof(Tri));
                         if (sdfs::ReadAt(s_Path, e.offset + 4, s_Tris + s_TriCount, u64(want)) != want) continue;
-                        s_Cells[s_CellCount++] = Cell{ix, iz, s_TriCount, e.count,
-                                                      s_Header.originX + ix * s_Header.cell, baseY, s_Header.originZ + iz * s_Header.cell};
+                        Cell& cell = s_Cells[s_CellCount++];
+                        cell = Cell{ix, iz, s_TriCount, e.count, s_Header.originX + ix * s_Header.cell, baseY,
+                                    s_Header.originZ + iz * s_Header.cell, s_WEdgeCount, 0};
                         s_TriCount += e.count;
+                        for (u32 i = cell.start; i < cell.start + cell.count; i++) {
+                            const Tri& t = s_Tris[i];
+                            if (!t.edges) continue;
+                            int color;
+                            int cat = Classify(t, &color);
+                            float v[3][3];
+                            for (int k = 0; k < 3; k++) Vertex(cell, t, k, v[k]);
+                            for (int k = 0; k < 3 && s_WEdgeCount < u32(MaxWEdges); k++) {
+                                bool border = t.edges & (1 << k), crease = t.edges & (8 << k);
+                                if (!border && !crease) continue;
+                                WEdge& w = s_WEdges[s_WEdgeCount++];
+                                memcpy(w.a, v[k], 12);
+                                memcpy(w.b, v[(k + 1) % 3], 12);
+                                w.color = u8(color);
+                                w.cat = u8(cat);
+                                w.crease = crease;
+                            }
+                        }
+                        cell.edgeCount = s_WEdgeCount - cell.edgeStart;
                     }
                 }
             }
@@ -200,7 +226,7 @@ namespace oot::terrain {
 
     int Draw(const float center[3], EdgeFn fn) {
         if (s_State != 1 || !s_Mask) return 0;
-        float r = s_Range, r2 = r * r;
+        float r2 = s_Range * s_Range;
         int drawn = 0;
         bool shape = s_Mask & (1u << Shape);
         for (int c = 0; c < s_CellCount; c++) {
@@ -208,29 +234,41 @@ namespace oot::terrain {
             float nx = center[0] < cell.x0 ? cell.x0 : center[0] > cell.x0 + s_Header.cell ? cell.x0 + s_Header.cell : center[0];
             float nz = center[2] < cell.z0 ? cell.z0 : center[2] > cell.z0 + s_Header.cell ? cell.z0 + s_Header.cell : center[2];
             if ((nx - center[0]) * (nx - center[0]) + (nz - center[2]) * (nz - center[2]) > r2) continue;
-            for (u32 i = cell.start; i < cell.start + cell.count; i++) {
-                const Tri& t = s_Tris[i];
-                if (!t.edges) continue;
-                int color;
-                int cat = Classify(t, &color);
-                bool catOn = s_Mask & (1u << cat);
-                u8 edges = (catOn ? (t.edges & 7) : 0) | (shape ? (t.edges >> 3) & 7 : 0);
-                if (!edges) continue;
-                float v[3][3];
-                for (int k = 0; k < 3; k++) Vertex(cell, t, k, v[k]);
-                float mx = (v[0][0] + v[1][0] + v[2][0]) / 3 - center[0];
-                float my = (v[0][1] + v[1][1] + v[2][1]) / 3 - center[1];
-                float mz = (v[0][2] + v[1][2] + v[2][2]) / 3 - center[2];
+            for (u32 i = cell.edgeStart; i < cell.edgeStart + cell.edgeCount; i++) {
+                const WEdge& w = s_WEdges[i];
+                if (w.crease ? !shape : !(s_Mask & (1u << w.cat))) continue;
+                float mx = (w.a[0] + w.b[0]) * 0.5f - center[0], my = (w.a[1] + w.b[1]) * 0.5f - center[1], mz = (w.a[2] + w.b[2]) * 0.5f - center[2];
                 if (mx * mx + my * my + mz * mz > r2) continue;
-                for (int k = 0; k < 3; k++) {
-                    if (!(edges & (1 << k))) continue;
-                    bool border = catOn && (t.edges & (1 << k));
-                    fn(v[k], v[(k + 1) % 3], PaletteBase + (border ? color : CShape));
-                    drawn++;
-                }
+                fn(w.a, w.b, PaletteBase + (w.crease ? CShape : w.color));
+                drawn++;
             }
         }
         return drawn;
+    }
+
+    int Fill(const float center[3], float fillRange, FillFn fn) {
+        if (s_State != 1 || !s_Mask) return 0;
+        float r2 = fillRange * fillRange;
+        int n = 0;
+        for (int c = 0; c < s_CellCount; c++) {
+            const Cell& cell = s_Cells[c];
+            float nx = center[0] < cell.x0 ? cell.x0 : center[0] > cell.x0 + s_Header.cell ? cell.x0 + s_Header.cell : center[0];
+            float nz = center[2] < cell.z0 ? cell.z0 : center[2] > cell.z0 + s_Header.cell ? cell.z0 + s_Header.cell : center[2];
+            if ((nx - center[0]) * (nx - center[0]) + (nz - center[2]) * (nz - center[2]) > r2) continue;
+            for (u32 i = cell.start; i < cell.start + cell.count; i++) {
+                const Tri& t = s_Tris[i];
+                int color;
+                int cat = Classify(t, &color);
+                if (!(s_Mask & (1u << cat))) continue;
+                float v[9];
+                for (int k = 0; k < 3; k++) Vertex(cell, t, k, v + k * 3);
+                float mx = (v[0] + v[3] + v[6]) / 3 - center[0], my = (v[1] + v[4] + v[7]) / 3 - center[1], mz = (v[2] + v[5] + v[8]) / 3 - center[2];
+                if (mx * mx + my * my + mz * mz > r2) continue;
+                fn(v, PaletteBase + color);
+                n++;
+            }
+        }
+        return n;
     }
 
     Floor Under(const float pos[3]) {
