@@ -17,7 +17,7 @@ namespace oot::menu {
         constexpr u32 White = 0xFFFFFFFF, Gray = 0xFFA0A0A0, Yellow = 0xFF40E0FF, Green = 0xFF60FF60, Red = 0xFF6060FF;
         constexpr u32 CursorBg = 0xF0704020;
         struct ComboChoice { u64 hold; const char* name; };
-        constexpr ComboChoice Combos[] = {{pad::L | pad::R, "L+R"}, {pad::ZL | pad::ZR, "ZL+ZR"}, {pad::Minus, "Minus"}};
+        constexpr ComboChoice Combos[] = {{0, "D-pad"}, {pad::L | pad::R, "L+R"}, {pad::ZL | pad::ZR, "ZL+ZR"}, {pad::Minus, "Minus"}};
         int s_Combo;
         u64 OpenCombo() { return Combos[s_Combo].hold | pad::Down; }
 
@@ -44,6 +44,7 @@ namespace oot::menu {
         enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkRescan, LinkItems };
         Page s_Page = Page::Main;
         int s_Cursor;
+        int s_PageCursor[8];
         u64 s_Prev;
         int s_RepeatFrames;
         char s_Status[64];
@@ -165,8 +166,9 @@ namespace oot::menu {
         }
 
         void Enter(Page p) {
+            s_PageCursor[int(s_Page)] = s_Cursor;
             s_Page = p;
-            s_Cursor = 0;
+            s_Cursor = s_PageCursor[int(p)];
             if (p == Page::Tas) ListFiles();
         }
 
@@ -413,7 +415,9 @@ namespace oot::menu {
                 }
             }
             overlay::Put(1, overlay::Rows - 2, s_Status, Gray);
-            Fmt foot; foot.S("A ok B back  ").S(Combos[s_Combo].name).S("+Dn menu Up pause Rt step");
+            Fmt foot; foot.S("A ok B back  ");
+            if (Combos[s_Combo].hold) foot.S(Combos[s_Combo].name).S("+");
+            foot.S("Dn menu Up pause Rt step Lt load1");
             overlay::Put(1, overlay::Rows - 1, foot.b, Gray);
         }
 
@@ -427,7 +431,7 @@ namespace oot::menu {
         for (int i = 0; i < 16; i++) if (e.buttons & (1ull << i)) a.S(names[i]).S(" ");
         a.S(" L ").I(e.lx / 328).S(",").I(e.ly / 328).S("  f ").I(GetFrame());
         if (pad::GetTasState() == pad::TasState::Playing) a.S("  TAS ").I(pad::GetTasFrame());
-        if (control::Paused()) a.S("  PAUSED");
+        if (control::Paused()) { a.S("  PAUSED"); overlay::Highlight(0, 0xF0202080); }
         overlay::Put(0, 0, a.b, Yellow);
         auto li = game::ReadLink();
         if (li.valid) {
@@ -461,8 +465,17 @@ namespace oot::menu {
         static u64 s_ComboPrev;
         static u64 s_ComboPrev2;
         bool combo = (now & OpenCombo()) == OpenCombo() && (s_ComboPrev & OpenCombo()) != OpenCombo();
+        /* With the D-pad-only combo, Down navigates inside the menu; B on the main page closes it. */
+        if (s_Open && Combos[s_Combo].hold == 0) combo = false;
         s_ComboPrev = now;
-        if (!s_Open) control::CheckCombos(now, s_ComboPrev2);
+        if (!s_Open) {
+            control::CheckCombos(now, s_ComboPrev2);
+            u64 load = pad::ComboHold() | pad::Left;
+            if ((now & load) == load && (s_ComboPrev2 & load) != load) {
+                if (!settings::Loaded()) LoadSettings();
+                if (s_SlotUsed[0]) game::Teleport(s_Slots[0]);
+            }
+        }
         s_ComboPrev2 = now;
         if (combo) { Toggle(); return; }
         if (!s_Open) {
@@ -473,8 +486,9 @@ namespace oot::menu {
                 if (pad::PlayFile(s_LastFile, delay) <= 0) s_RepeatsLeft = 0;
             }
             s_WasPlaying = playing || pad::StartPending();
-            overlay::ShowHud(s_Hud);
-            if (s_Hud) DrawHud();
+            bool hud = s_Hud || control::Paused();
+            overlay::ShowHud(hud);
+            if (hud) DrawHud();
             auto eff = pad::Effective();
             game::MoonJump(s_MoonJump && (eff.buttons & pad::X), 6.0);
             game::AirControl(s_Air, eff.buttons, s_AirPrev, eff.lx, eff.ly);

@@ -26,6 +26,7 @@ namespace oot::control {
     void Step(u32 frames) {
         s_Steps.fetch_add(frames);
         s_Paused.store(true);
+        Line l; l << "[oottools] step "; l.Dec(frames);
     }
 
     void CheckCombos(u64 now, u64 prev) {

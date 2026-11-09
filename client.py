@@ -11,6 +11,7 @@ Usage:
   python client.py play sd:/oottools/tas/rec1.txt
   python client.py rec out.txt               (record real input until Enter)
   python client.py tp X Y Z | physics [rescan] | health [refill]
+  python client.py freeze | unfreeze | advance [N] | pause [on|off]
 """
 import socket
 import struct
@@ -211,7 +212,11 @@ def main(argv):
         print(g.link())
     elif cmd == 'pause':
         print('paused', g.pause(None if len(argv) < 3 else argv[2] in ('1', 'on')))
-    elif cmd == 'step':
+    elif cmd == 'freeze':
+        print('paused', g.pause(True))
+    elif cmd in ('unfreeze', 'unpause'):
+        print('paused', g.pause(False))
+    elif cmd in ('step', 'advance'):
         g.step(int(argv[2]) if len(argv) > 2 else 1)
     elif cmd == 'tp':
         g.teleport(*(float(v) for v in argv[2:5]))

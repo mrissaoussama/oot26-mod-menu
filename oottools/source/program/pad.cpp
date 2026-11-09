@@ -36,7 +36,7 @@ namespace oot::pad {
         std::atomic<u32> s_Nudge{0};
         std::atomic<u32> s_StartDelay{0};
 
-        std::atomic<u64> s_ComboHold{(1 << 6) | (1 << 7)};
+        std::atomic<u64> s_ComboHold{0};
         constexpr u64 Dpad = (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15);
 
         /* L+R+D-pad are tool combos: the game must not see them. */
