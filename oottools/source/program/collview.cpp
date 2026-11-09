@@ -248,20 +248,32 @@ namespace oot::collview {
                 overlay::SetWireColor(41, 0xFF40FF40);
                 overlay::SetWireColor(42, 0xFF00E0FF);
                 overlay::SetWireColor(43, 0xFF2020FF);
-                constexpr int N = 40;
-                for (int i = 0; i < N; i++) {
-                    float a0 = 6.2831853f * i / N, a1 = 6.2831853f * (i + 1) / N;
-                    float c0 = 1, s0 = 0, c1 = 1, s1 = 0;
-                    {
-                        float x = a0, x2 = 0; while (x > 3.14159265f) x -= 6.2831853f; x2 = x * x;
-                        s0 = x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42 * (1 - x2 / 72))));
-                        c0 = 1 - x2 / 2 * (1 - x2 / 12 * (1 - x2 / 30 * (1 - x2 / 56 * (1 - x2 / 90))));
-                        x = a1; while (x > 3.14159265f) x -= 6.2831853f; x2 = x * x;
-                        s1 = x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42 * (1 - x2 / 72))));
-                        c1 = 1 - x2 / 2 * (1 - x2 / 12 * (1 - x2 / 30 * (1 - x2 / 56 * (1 - x2 / 90))));
+                constexpr int N = 32;
+                /* 3D wall: rings every 2 units from the point up past Link, posts every 4th segment. */
+                float top = an.point[1] + 4;
+                if (li.valid && li.pos[1] + 4 > top) top = li.pos[1] + 4;
+                int levels = int((top - an.point[1]) / 2.0f) + 1;
+                if (levels > 30) levels = 30;
+                float cs[N + 1], sn[N + 1];
+                for (int i = 0; i <= N; i++) {
+                    float x = 6.2831853f * i / N;
+                    if (x > 3.14159265f) x -= 6.2831853f;
+                    float x2 = x * x;
+                    sn[i] = x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42 * (1 - x2 / 72))));
+                    cs[i] = 1 - x2 / 2 * (1 - x2 / 12 * (1 - x2 / 30 * (1 - x2 / 56 * (1 - x2 / 90))));
+                }
+                const float R = abyss::VoidRadius;
+                for (int lv = 0; lv < levels; lv++) {
+                    float hy = an.point[1] + lv * 2.0f;
+                    for (int i = 0; i < N; i++) {
+                        float p0[3] = {an.point[0] + cs[i] * R, hy, an.point[2] + sn[i] * R};
+                        float p1[3] = {an.point[0] + cs[i + 1] * R, hy, an.point[2] + sn[i + 1] * R};
+                        DrawEdge(P, p0, p1, col);
                     }
-                    float p0[3] = {an.point[0] + c0 * abyss::VoidRadius, an.point[1], an.point[2] + s0 * abyss::VoidRadius};
-                    float p1[3] = {an.point[0] + c1 * abyss::VoidRadius, an.point[1], an.point[2] + s1 * abyss::VoidRadius};
+                }
+                for (int i = 0; i < N; i += 4) {
+                    float p0[3] = {an.point[0] + cs[i] * R, an.point[1], an.point[2] + sn[i] * R};
+                    float p1[3] = {an.point[0] + cs[i] * R, an.point[1] + (levels - 1) * 2.0f, an.point[2] + sn[i] * R};
                     DrawEdge(P, p0, p1, col);
                 }
                 /* Trail of remembered ground points: where the game found mapped ground. */
