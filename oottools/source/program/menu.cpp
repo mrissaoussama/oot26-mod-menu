@@ -19,6 +19,7 @@
 #include "gear.hpp"
 #include "abyss.hpp"
 #include "anchorprobe.hpp"
+#include "voidmap.hpp"
 #include "mem.hpp"
 #include <cstring>
 
@@ -554,8 +555,8 @@ namespace oot::menu {
                             overlay::Put(2, row++, sf.b, Gray);
                             {
                                 const auto& ap = anchorprobe::Last();
-                                Fmt cf; cf.S("  contact flags ").H(ap.flags).S(":");
-                                for (int b = 0; b < 64; b++) if (ap.flags >> b & 1) cf.S(" ").S(anchorprobe::BitName(b));
+                                Fmt cf; cf.S("  probe: ").S(ap.moved ? "point replaced" : "point kept").S("  3d ").F(ap.distance, 2)
+                                    .S("  hit attr ").H(ap.hitAttr).S("  updates ").I(s32(anchorprobe::Moves())).S("/").I(s32(anchorprobe::Calls()));
                                 overlay::Put(2, row++, cf.b, Gray);
                             }
                             bool off = an.skip1c54 || an.skip37c || an.state7e8 == 2;
@@ -866,6 +867,7 @@ namespace oot::menu {
 
     void GameTick() {
         abyss::Track();
+        voidmap::Tick();
         for (auto& t : s_TickW) {
             if (!t.frames) continue;
             if (mem::Accessible(t.addr, 4, Perm_Rw)) *reinterpret_cast<u32*>(t.addr) = t.value;

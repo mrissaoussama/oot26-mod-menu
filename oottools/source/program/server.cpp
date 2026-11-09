@@ -6,6 +6,7 @@
 #include "freecam.hpp"
 #include "spawn.hpp"
 #include "anchorprobe.hpp"
+#include "voidmap.hpp"
 #include "abyss.hpp"
 #include "overlay.hpp"
 #include "game.hpp"
@@ -42,7 +43,7 @@ namespace oot::server {
 
         enum Cmd : u8 { Ping = 1, Read = 2, Write = 3, Status = 4, TasLoad = 5, TasPlay = 6, TasStop = 7, Pad = 8,
                        Batch = 9, Scan = 10, RecStart = 11, RecStop = 12, PlayFile = 13, Menu = 14, OverlayInfo = 15, Link = 16,
-                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21, PatternSearch = 22, Air = 23, PhysicsList = 24, Freecam = 25, Spawn = 26, Toggle = 27, TickWrite = 28, AnchorProbe = 29 };
+                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21, PatternSearch = 22, Air = 23, PhysicsList = 24, Freecam = 25, Spawn = 26, Toggle = 27, TickWrite = 28, AnchorProbe = 29, VoidMap = 30 };
         enum Result : u8 { Ok = 0, BadCommand = 1, BadArgs = 2, BadAddress = 3 };
 
         s32 s_Listen = -1;
@@ -334,17 +335,42 @@ namespace oot::server {
                     return Reply(Ok, &d, sizeof(d));
                 }
                 case AnchorProbe: {
-                    /* u32 calls, u32 moves, u64 flags, f32 point[3], u8 moved, u8 checkOff, u16 pad, f32 radius, f32 sideways,
-                       f32 link[3], u32 abyssCount, u32 abyssBlocked */
-                    struct Out { u32 calls, moves; u64 flags; float point[3]; u8 moved, checkOff; u16 pad; float radius, sideways; float link[3]; u32 abyss, blocked; } o{};
+                    /* u32 calls, u32 moves, u32 hitAttr, u32 phase, f32 point[3], u8 moved, u8 checkOff, u8 valid, u8 reset,
+                       f32 distance3d, f32 sideways, f32 link[3], u32 abyssCount, u32 abyssBlocked */
+                    struct Out { u32 calls, moves, attr, phase; float point[3]; u8 moved, checkOff, valid, reset; float distance, sideways; float link[3]; u32 abyss, blocked; } o{};
                     const auto& st = anchorprobe::Last();
-                    o.calls = anchorprobe::Calls(); o.moves = anchorprobe::Moves(); o.flags = st.flags;
+                    o.calls = anchorprobe::Calls(); o.moves = anchorprobe::Moves(); o.attr = st.hitAttr; o.phase = st.phase;
                     for (int i = 0; i < 3; i++) o.point[i] = st.point[i];
-                    o.moved = st.moved; o.checkOff = st.checkOff; o.radius = st.radius; o.sideways = st.sideways;
+                    o.moved = st.moved; o.checkOff = st.checkOff; o.valid = st.valid; o.reset = st.reset;
+                    o.distance = st.distance; o.sideways = st.sideways;
                     auto li = game::ReadLink();
                     if (li.valid) for (int i = 0; i < 3; i++) o.link[i] = li.pos[i];
                     o.abyss = abyss::Count(); o.blocked = abyss::Blocked();
                     return Reply(Ok, &o, sizeof(o));
+                }
+                case VoidMap: {
+                    /* u8 op: 0 start (f32 center[3], f32 half, f32 step, u32 raysPerFrame), 1 stop,
+                       2 fetch (u32 first): u32 status, done, total, side, f32 center[3], half, step, u32 count, then samples */
+                    if (size < 1) return Reply(BadArgs);
+                    if (p[0] == 0) {
+                        if (size != 25) return Reply(BadArgs);
+                        float f[5];
+                        memcpy(f, p + 1, 20);
+                        voidmap::Start(f, f[3], f[4], Get<u32>(p + 21));
+                        return Reply(Ok);
+                    }
+                    if (p[0] == 1) { voidmap::Stop(); return Reply(Ok); }
+                    if (p[0] != 2 || size != 5) return Reply(BadArgs);
+                    struct Head { u32 status, done, total, side; float center[3]; float half, step; u32 count; } h{};
+                    h.status = u32(voidmap::GetStatus()); h.done = voidmap::Done(); h.total = voidmap::Total();
+                    voidmap::Grid(h.center, &h.half, &h.step, &h.side);
+                    u32 first = Get<u32>(p + 1);
+                    constexpr u32 Fit = (TxSize - 16 - sizeof(Head)) / sizeof(voidmap::Sample);
+                    if (first < h.done) h.count = h.done - first < Fit ? h.done - first : Fit;
+                    static u8 out[sizeof(Head) + Fit * sizeof(voidmap::Sample)];
+                    memcpy(out, &h, sizeof(h));
+                    if (h.count) memcpy(out + sizeof(h), voidmap::Samples() + first, h.count * sizeof(voidmap::Sample));
+                    return Reply(Ok, out, u32(sizeof(h) + h.count * sizeof(voidmap::Sample)));
                 }
                 case Toggle: {
                     if (size != 2) return Reply(BadArgs);

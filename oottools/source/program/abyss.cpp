@@ -58,6 +58,12 @@ namespace oot::abyss {
 
     void InstallHooks() { DecideHook::InstallAtOffset(Decide); }
 
+    u64 Component() {
+        u64 a = 0, b = 0, c = 0;
+        if (!s_Player || !mem::Read(s_Player + 0x18, a) || !mem::Read(a + 0x270, b) || !mem::Read(b + 0x460, c)) return 0;
+        return c;
+    }
+
     bool GetAnchor(Anchor* out) {
         *out = Anchor{};
         u64 a = 0, b = 0, c = 0;

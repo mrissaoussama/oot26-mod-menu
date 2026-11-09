@@ -20,7 +20,7 @@ import sys
 PORTS = range(7331, 7341)
 CMD = {'ping': 1, 'read': 2, 'write': 3, 'status': 4, 'tas_load': 5, 'tas_play': 6, 'tas_stop': 7, 'pad': 8,
        'batch': 9, 'scan': 10, 'rec_start': 11, 'rec_stop': 12, 'play_file': 13, 'menu': 14, 'overlay': 15, 'link': 16,
-       'teleport': 17, 'physics': 18, 'health': 19, 'pause': 20, 'step': 21, 'pattern_search': 22, 'air': 23, 'physics_list': 24, 'freecam': 25, 'spawn': 26, 'toggle': 27, 'tickwrite': 28, 'anchor_probe': 29}
+       'teleport': 17, 'physics': 18, 'health': 19, 'pause': 20, 'step': 21, 'pattern_search': 22, 'air': 23, 'physics_list': 24, 'freecam': 25, 'spawn': 26, 'toggle': 27, 'tickwrite': 28, 'anchor_probe': 29, 'void_map': 30}
 SCAN_KINDS = {'u32': 0, 'u64': 1, 'f32': 2, 'f64': 3}
 RESULT = {0: 'ok', 1: 'bad command', 2: 'bad args', 3: 'bad address'}
 TAS_STATES = {0: 'idle', 1: 'loaded', 2: 'playing'}
@@ -193,6 +193,26 @@ class Game:
     def toggle(self, which, on):
         """which: 0 hover boots, 1 hold height, 2 no void-out."""
         self.call('toggle', struct.pack('<BB', which, on))
+
+    def void_map_start(self, center, half=30.0, step=2.0, rays_per_frame=128):
+        """Runs the game's 64-ray void probe at grid points around center (plane y = center[1])."""
+        self.call('void_map', struct.pack('<B5fI', 0, center[0], center[1], center[2], half, step, rays_per_frame))
+
+    def void_map_stop(self):
+        self.call('void_map', b'')
+
+    def void_map_fetch(self):
+        """Returns (head, samples): head has status (0 idle, 1 running, 2 done), done, total, side, center, half,
+        step; each sample is (pos, sideways, distance3d, hit) with sideways < 0 when no ray hit anything."""
+        samples, head = [], None
+        while True:
+            b = self.call('void_map', struct.pack('<BI', 2, len(samples)))
+            st, done, total, side, cx, cy, cz, half, step, count = struct.unpack_from('<4I5fI', b)
+            head = {'status': st, 'done': done, 'total': total, 'side': side, 'center': (cx, cy, cz), 'half': half, 'step': step}
+            for i in range(count):
+                v = struct.unpack_from('<8f', b, 40 + 32 * i)
+                samples.append((v[0:3], v[3], v[4], v[5:8]))
+            if not count or len(samples) >= done: return head, samples
 
     def tickwrite(self, entries):
         """entries: [(addr, u32 value, frames)], written on the game thread every game frame."""
