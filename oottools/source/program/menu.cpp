@@ -18,6 +18,7 @@
 #include "params.hpp"
 #include "gear.hpp"
 #include "abyss.hpp"
+#include "anchorprobe.hpp"
 #include "mem.hpp"
 #include <cstring>
 
@@ -551,6 +552,12 @@ namespace oot::menu {
                             terrain::Describe(fl, desc, sizeof(desc));
                             Fmt sf; sf.S("  ground at anchor: ").S(desc);
                             overlay::Put(2, row++, sf.b, Gray);
+                            {
+                                const auto& ap = anchorprobe::Last();
+                                Fmt cf; cf.S("  contact flags ").H(ap.flags).S(":");
+                                for (int b = 0; b < 64; b++) if (ap.flags >> b & 1) cf.S(" ").S(anchorprobe::BitName(b));
+                                overlay::Put(2, row++, cf.b, Gray);
+                            }
                             bool off = an.skip1c54 || an.skip37c || an.state7e8 == 2;
                             Fmt sk; sk.S("  void check: ").S(off ? "OFF" : "on").S("  [1c54 ").I(an.skip1c54).S("] [37c ").I(an.skip37c).S("] [7e8 ").I(an.state7e8).S("]");
                             overlay::Put(2, row++, sk.b, off ? Green : Gray);
