@@ -29,8 +29,8 @@ namespace oot::spawn {
         using CreateFn = bool (*)(void* mgr, const char* const* name, CreateArg* arg, void* outLink, u32 priority, void* res,
                                   void* param, void* unk7, bool sync, u32* outStatus, void** outRes);
 
-        enum Op : u8 { OpSpawn, OpGive, OpRemove };
-        struct Pending { char name[96]; float pos[3]; Op op; bool equip; };
+        enum Op : u8 { OpSpawn, OpGive, OpRemove, OpCall };
+        struct Pending { char name[96]; float pos[3]; Op op; bool equip; u64 fn, a0, a1; };
         /* sead fixed string as the pouch code takes it: {char* top; s32 size; char buf[0x80]} with buf at +0x10. */
         struct PouchName { char* top; s32 size; u32 pad; char buf[0x80]; };
         constexpr u64 AddPouch = 0x110d570, AddPouchNotify = 0x110d0b0, RemovePouch = 0x33a4fa0;
@@ -54,7 +54,7 @@ namespace oot::spawn {
     }
 
     namespace {
-        bool Push(const char* name, const float* pos, Op op, bool equip) {
+        bool Push(const char* name, const float* pos, Op op, bool equip, u64 fn = 0, u64 a0 = 0, u64 a1 = 0) {
             if (!name || !name[0]) return false;
             int t = s_Tail.load();
             if ((t + 1) % QueueSize == s_Head.load()) return false;
@@ -65,6 +65,7 @@ namespace oot::spawn {
             if (pos) memcpy(p.pos, pos, sizeof(p.pos));
             p.op = op;
             p.equip = equip;
+            p.fn = fn; p.a0 = a0; p.a1 = a1;
             s_Tail.store((t + 1) % QueueSize);
             return true;
         }
@@ -92,6 +93,10 @@ namespace oot::spawn {
         }
     }
 
+    bool Call(u64 fn, u64 a0, u64 a1) {
+        return Push("call", nullptr, OpCall, false, fn, a0, a1);
+    }
+
     bool Give(const char* item, bool equip) { return Push(item, nullptr, OpGive, equip); }
     bool Remove(const char* item) { return Push(item, nullptr, OpRemove, false); }
 
@@ -117,6 +122,12 @@ namespace oot::spawn {
             int h = s_Head.load();
             Pending& p = s_Queue[h];
             u64 m = mem::MainBase();
+            if (p.op == OpCall) {
+                reinterpret_cast<u64 (*)(u64, u64)>(m + p.fn)(p.a0, p.a1);
+                Line l; l << "[oottools] called main+"; l.Hex(p.fn);
+                s_Head.store((h + 1) % QueueSize);
+                continue;
+            }
             if (p.op != OpSpawn) { RunPouch(p, m); s_Head.store((h + 1) % QueueSize); continue; }
             void* mgr = *reinterpret_cast<void* const*>(m + ActorMgrPtr);
             if (!mgr) { SetStatus("actor manager not ready"); s_Head.store((h + 1) % QueueSize); continue; }

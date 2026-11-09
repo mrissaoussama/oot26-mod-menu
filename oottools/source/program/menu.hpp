@@ -8,6 +8,8 @@ namespace oot::menu {
     void OnFrame();
 
     void Toggle();
+    /* Called from the game's update once per game frame (moon jump, air control). */
+    void GameTick();
     void DrawHud();
     bool IsOpen();
 

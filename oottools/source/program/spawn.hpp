@@ -17,6 +17,8 @@ namespace oot::spawn {
        notify, or the removal main+0x33a4fa0. Queued like spawns. */
     bool Give(const char* item, bool equip);
     bool Remove(const char* item);
+    /* Calls main+fn(a0, a1) once on the game thread. */
+    bool Call(u64 fn, u64 a0, u64 a1);
 
     /* Called from the game's update thread once per frame. */
     void Service();

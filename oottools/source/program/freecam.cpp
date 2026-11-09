@@ -5,6 +5,7 @@
 #include "log.hpp"
 #include "spawn.hpp"
 #include "travel.hpp"
+#include "menu.hpp"
 #include "server.hpp"
 
 namespace oot::freecam {
@@ -115,6 +116,11 @@ namespace oot::freecam {
             u64 frame = GetFrame();
             if (frame != s_LastServiceFrame) { s_LastServiceFrame = frame; spawn::Service(); }
             travel::Poll();
+            /* Game frame counter (PracticeROM: main+0x4E84BA0): Link tools run once per game frame here,
+               on the game's thread, instead of once per presented frame. */
+            static u32 s_LastGameFrame;
+            u32 gf = *reinterpret_cast<const u32*>(mem::MainBase() + 0x4E84BA0);
+            if (gf != s_LastGameFrame) { s_LastGameFrame = gf; menu::GameTick(); }
             u64 self = reinterpret_cast<u64>(cam);
             bool target = self == GameCamera();
             for (int i = 0; i < s_TargetCount && !target; i++) target = s_Targets[i] == self;

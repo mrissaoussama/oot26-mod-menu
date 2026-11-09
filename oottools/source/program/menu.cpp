@@ -16,6 +16,7 @@
 #include "terrain.hpp"
 #include "travel.hpp"
 #include "params.hpp"
+#include "gear.hpp"
 #include <cstring>
 
 namespace oot::menu {
@@ -69,7 +70,7 @@ namespace oot::menu {
         bool s_SlotUsed[Slots];
 
         /* Link page items. */
-        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHover, LinkNoVoid, LinkRescan, LinkItems };
+        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkRescan, LinkItems };
         Page s_Page = Page::Main;
         int s_Cursor;
         int s_PageCursor[16];
@@ -390,6 +391,9 @@ namespace oot::menu {
                         s_Air.steer = !s_Air.steer;
                         SetStatus(s_Air.steer ? "air steering on" : "air steering off");
                         SaveSettings();
+                    } else if (s_Cursor == LinkHoverBoots) {
+                        gear::SetHoverBoots(!gear::HoverBoots());
+                        SetStatus(gear::Status());
                     } else if (s_Cursor == LinkHover) {
                         s_Air.hover = !s_Air.hover;
                         SetStatus(s_Air.hover ? "hover on: Link keeps his height in the air (turn on no void-out too)" : "hover off");
@@ -522,7 +526,8 @@ namespace oot::menu {
                     Item(row++, LinkMoon, s_MoonJump ? "Moon jump: ON (hold X)" : "Moon jump: off", s_MoonJump ? Green : White);
                     Item(row++, LinkAirJump, s_Air.airJump ? "Air jump (v2): ON  X in the air" : "Air jump (v2): off", s_Air.airJump ? Green : White);
                     Item(row++, LinkSteer, s_Air.steer ? "Air steering: ON" : "Air steering: off", s_Air.steer ? Green : White);
-                    Item(row++, LinkHover, s_Air.hover ? "Hover (no falling): ON" : "Hover (no falling): off", s_Air.hover ? Green : White);
+                    Item(row++, LinkHoverBoots, gear::HoverBoots() ? "Hover boots (any age, no time limit): ON" : "Hover boots (any age, no time limit): off", gear::HoverBoots() ? Green : White);
+                    Item(row++, LinkHover, s_Air.hover ? "Hold height in air: ON" : "Hold height in air: off", s_Air.hover ? Green : White);
                     {
                         Fmt nv; nv.S(params::NoVoid() ? "No void-out (fall timer off): ON" : "No void-out (fall timer off): off");
                         if (params::ScanPercent() >= 0) nv.S("  finding ").I(params::ScanPercent()).S("%");
@@ -795,6 +800,14 @@ namespace oot::menu {
 
     bool IsOpen() { return s_Open; }
 
+    void GameTick() {
+        if (s_Open) { s_AirPrev = 0; return; }
+        auto eff = pad::Effective();
+        game::MoonJump(s_MoonJump && (eff.buttons & pad::X), 6.0);
+        game::AirControl(s_Air, eff.buttons, s_AirPrev, eff.lx, eff.ly);
+        s_AirPrev = eff.buttons;
+    }
+
     void SetAir(bool airJump, bool steer, float launch, float gravity, float steerSpeed) {
         bool hover = s_Air.hover;
         s_Air = game::AirSettings{airJump, steer, launch, gravity, steerSpeed};
@@ -804,6 +817,7 @@ namespace oot::menu {
     void OnFrame() {
         game::PhysicsScanStep(32ull << 20);
         params::OnFrame();
+        gear::OnFrame();
         actors::Step(32ull << 20);
         collision::Step(32ull << 20);
         u64 now = pad::LatestReal().buttons;
@@ -838,10 +852,6 @@ namespace oot::menu {
             bool hud = s_Hud || control::Paused() || freecam::Active();
             overlay::ShowHud(hud);
             if (hud) DrawHud();
-            auto eff = pad::Effective();
-            game::MoonJump(s_MoonJump && (eff.buttons & pad::X), 6.0);
-            game::AirControl(s_Air, eff.buttons, s_AirPrev, eff.lx, eff.ly);
-            s_AirPrev = eff.buttons;
             return;
         }
         HandleInput();

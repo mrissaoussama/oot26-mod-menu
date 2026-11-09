@@ -16,6 +16,10 @@ namespace oot::params {
     void OnFrame();
 
     int Found();          /* parameter blocks found */
+    int Count();
+    u64 Block(int i);     /* address of a block (0 if gone) */
+    /* Finds the blocks even when no void-out is off (hover boots need them). */
+    void Require();
     int ScanPercent();    /* -1 when idle */
 
 }

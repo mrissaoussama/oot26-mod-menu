@@ -91,6 +91,9 @@ namespace oot::params {
     }
 
     bool NoVoid() { return s_NoVoid; }
+    int Count() { return s_Count; }
+    u64 Block(int i) { return i >= 0 && i < s_Count && Valid(s_Found[i]) ? s_Found[i] : 0; }
+    void Require() { if (!s_Count && !s_Scan.active) StartScan(); }
     int Found() { return s_Count; }
     int ScanPercent() {
         if (!s_Scan.active) return -1;
@@ -102,13 +105,13 @@ namespace oot::params {
     void OnFrame() {
         s_Frame++;
         if (s_Scan.active) { Step(64ull << 20); return; }
-        if (!s_NoVoid || (s_Frame % 60) != 0) return;
+        if ((s_Frame % 60) != 0) return;
         /* Blocks are reloaded with Link (age or map change): re-check, rescan when gone. */
         int ok = 0;
         for (int i = 0; i < s_Count; i++) if (Valid(s_Found[i])) s_Found[ok++] = s_Found[i];
         s_Count = ok;
         if (ok) Apply();
-        else if (s64(s_Frame - s_RetryAt) >= 0) StartScan();
+        else if (s_NoVoid && s64(s_Frame - s_RetryAt) >= 0) StartScan();
     }
 
 }
