@@ -44,6 +44,15 @@ namespace oot::voidmap {
     /* Hit height of each ray, NaN = no hit. */
     const float* DownHits();
 
+    /* Live grid: keeps re-running the probe on LiveSide x LiveSide points LiveStep apart around Link at his
+       height (a sweep takes about 1.5 s), for the in-game overlay. A manual scan pauses it. */
+    constexpr int LiveSide = 13;
+    constexpr float LiveStep = 2.0f;
+    void SetLive(bool on);
+    bool LiveOn();
+    struct LiveView { float origin[3]; float sideways[LiveSide * LiveSide]; bool ready; };
+    const LiveView& Live();
+
     Status GetStatus();
     u32 Done();
     u32 Total();

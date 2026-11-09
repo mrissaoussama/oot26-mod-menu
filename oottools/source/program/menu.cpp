@@ -74,7 +74,7 @@ namespace oot::menu {
         bool s_SlotUsed[Slots];
 
         /* Link page items. */
-        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkRescan, LinkItems };
+        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkRescan, LinkItems };
         Page s_Page = Page::Main;
         int s_Cursor;
         int s_PageCursor[16];
@@ -163,6 +163,7 @@ namespace oot::menu {
             settings::SetFloat("air_gravity", s_Air.gravityPerFrame);
             settings::SetFloat("air_steer_speed", s_Air.steerSpeed);
             settings::SetInt("novoid", params::NoVoid());
+            settings::SetInt("void_grid", voidmap::LiveOn());
             settings::SetInt("view", collview::Enabled());
             settings::SetInt("view_mask", int(collview::KindMask()));
             settings::SetInt("view_range", int(collview::Range()));
@@ -211,6 +212,7 @@ namespace oot::menu {
             s_Air.steerSpeed = settings::GetFloat("air_steer_speed", 4.0f);
             collview::SetEnabled(settings::GetInt("view", 0));
             if (settings::GetInt("novoid", 0)) params::SetNoVoid(true);
+            voidmap::SetLive(settings::GetInt("void_grid", 0));
             collview::SetKindMask(u32(settings::GetInt("view_mask", int(collview::KindMask()))));
             collview::SetRange(float(settings::GetInt("view_range", 40)));
             collview::SetThickness(settings::GetInt("view_width", 2));
@@ -410,6 +412,10 @@ namespace oot::menu {
                         params::SetNoVoid(!params::NoVoid());
                         SetStatus(params::NoVoid() ? (params::Found() ? "no void-out on" : "no void-out on (finding the player parameters)") : "no void-out off");
                         SaveSettings();
+                    } else if (s_Cursor == LinkVoidGrid) {
+                        voidmap::SetLive(!voidmap::LiveOn());
+                        SetStatus(voidmap::LiveOn() ? "void grid on: green safe, yellow close, red X = void in the air (refreshes every ~1.5 s)" : "void grid off");
+                        SaveSettings();
                     } else if (s_Cursor == LinkRescan) {
                         game::FindPhysics(true);
                         SetStatus("physics scan started");
@@ -542,6 +548,8 @@ namespace oot::menu {
                         else if (params::NoVoid()) nv.S("  blocks ").I(params::Found());
                         Item(row++, LinkNoVoid, nv.b, params::NoVoid() ? Green : White);
                     }
+                    Item(row++, LinkVoidGrid, voidmap::LiveOn() ? "Live void grid around Link (in-air safety): ON" : "Live void grid around Link (in-air safety): off",
+                         voidmap::LiveOn() ? Green : White);
                     {
                         abyss::Anchor an;
                         if (abyss::GetAnchor(&an) && an.valid) {

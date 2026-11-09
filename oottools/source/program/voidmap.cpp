@@ -1,6 +1,7 @@
 #include "voidmap.hpp"
 #include "log.hpp"
 #include "mem.hpp"
+#include "game.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -98,6 +99,43 @@ namespace oot::voidmap {
         std::atomic<u32> s_DownTotal{0}, s_DownDone{0}, s_DownRays{256};
         std::atomic<bool> s_DownBusy{false};
 
+        constexpr int LiveCount = LiveSide * LiveSide;
+        constexpr u32 LiveRays = 256;
+        bool s_LiveOn;
+        LiveView s_LiveShown;
+        float s_LiveOrigin[3], s_LiveWork[LiveCount];
+        int s_LiveSample = -1, s_LiveRay;
+        float s_LiveBest3, s_LiveBestSide;
+
+        void LiveTick() {
+            if (s_LiveSample < 0) {
+                auto li = game::ReadLink();
+                if (!li.valid) return;
+                for (int k = 0; k < 3; k += 2)
+                    s_LiveOrigin[k] = floorf(li.pos[k] / LiveStep + 0.5f) * LiveStep - LiveStep * (LiveSide - 1) / 2;
+                s_LiveOrigin[1] = li.pos[1];
+                s_LiveSample = 0; s_LiveRay = 0; s_LiveBest3 = 3.4e38f; s_LiveBestSide = -1;
+            }
+            for (u32 budget = LiveRays; budget && s_LiveSample < LiveCount; budget--) {
+                float p[3] = {s_LiveOrigin[0] + float(s_LiveSample % LiveSide) * LiveStep, s_LiveOrigin[1],
+                              s_LiveOrigin[2] + float(s_LiveSample / LiveSide) * LiveStep};
+                float h[3];
+                if (Cast(p, s_Dir[s_LiveRay], h)) {
+                    float dx = h[0] - p[0], dy = h[1] - p[1], dz = h[2] - p[2];
+                    float d3 = dx * dx + dy * dy + dz * dz;
+                    if (d3 < s_LiveBest3) { s_LiveBest3 = d3; s_LiveBestSide = sqrtf(dx * dx + dz * dz); }
+                }
+                if (++s_LiveRay < Rays) continue;
+                s_LiveWork[s_LiveSample++] = s_LiveBestSide;
+                s_LiveRay = 0; s_LiveBest3 = 3.4e38f; s_LiveBestSide = -1;
+            }
+            if (s_LiveSample < LiveCount) return;
+            memcpy(s_LiveShown.origin, s_LiveOrigin, sizeof(s_LiveOrigin));
+            memcpy(s_LiveShown.sideways, s_LiveWork, sizeof(s_LiveWork));
+            s_LiveShown.ready = true;
+            s_LiveSample = -1;
+        }
+
         void BeginSample() {
             s_Ray = 0;
             s_Best3 = 3.4e38f;
@@ -136,6 +174,13 @@ namespace oot::voidmap {
     }
 
     void Stop() { s_Req.store(2); }
+
+    void SetLive(bool on) {
+        s_LiveOn = on;
+        if (!on) { s_LiveShown.ready = false; s_LiveSample = -1; }
+    }
+    bool LiveOn() { return s_LiveOn; }
+    const LiveView& Live() { return s_LiveShown; }
 
     bool AddDown(u32 first, const float* xyz, u32 count, u32 raysPerFrame) {
         if (first + count > MaxDown) return false;
@@ -178,7 +223,10 @@ namespace oot::voidmap {
             }
             s_DownDone.store(done);
         }
-        if (s_Status != Status::Running) return;
+        if (s_Status != Status::Running) {
+            if (s_LiveOn) { if (!s_DirReady) MakeDirs(); LiveTick(); }
+            return;
+        }
         for (u32 budget = s_Grid.rays; budget && s_Sample < s_Total; budget--) {
             float fi = float(s_Sample % s_Side), fj = float(s_Sample / s_Side), p[3];
             for (int k = 0; k < 3; k++) p[k] = s_Grid.origin[k] + fi * s_Grid.u[k] + fj * s_Grid.v[k];

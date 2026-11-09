@@ -6,6 +6,7 @@
 #include "sdfs.hpp"
 #include "terrain.hpp"
 #include "abyss.hpp"
+#include "voidmap.hpp"
 #include "log.hpp"
 #include <cstring>
 
@@ -195,8 +196,31 @@ namespace oot::collview {
 
     u32 CostUs() { return s_CostUs; }
 
+    namespace {
+        /* Live void grid (voidmap::Live): a square per point at the height it was probed, green when the probe finds
+           a cube within 6 sideways, yellow within 8, red with a cross when it finds nothing within 8. */
+        void DrawLiveGrid(const Proj& P) {
+            const auto& L = voidmap::Live();
+            if (!L.ready) return;
+            overlay::SetWireColor(41, 0xFF40FF40);
+            overlay::SetWireColor(42, 0xFF00E0FF);
+            overlay::SetWireColor(43, 0xFF2020FF);
+            const float r = voidmap::LiveStep * 0.4f, y = L.origin[1];
+            for (int i = 0; i < voidmap::LiveSide * voidmap::LiveSide; i++) {
+                float s = L.sideways[i];
+                int col = s < 0 || s >= abyss::VoidRadius ? 43 : s >= 6.0f ? 42 : 41;
+                float cx = L.origin[0] + float(i % voidmap::LiveSide) * voidmap::LiveStep;
+                float cz = L.origin[2] + float(i / voidmap::LiveSide) * voidmap::LiveStep;
+                float c[4][3] = {{cx - r, y, cz - r}, {cx + r, y, cz - r}, {cx + r, y, cz + r}, {cx - r, y, cz + r}};
+                for (int k = 0; k < 4; k++) DrawEdge(P, c[k], c[(k + 1) & 3], col);
+                if (col == 43) { DrawEdge(P, c[0], c[2], col); DrawEdge(P, c[1], c[3], col); }
+            }
+        }
+    }
+
     void OnFrameInner() {
-        if (!s_Enabled) {
+        const bool live = voidmap::LiveOn();
+        if (!s_Enabled && !live) {
             if (s_WasDrawing) { overlay::WireClear(); s_WasDrawing = false; }
             s_Drawn = 0;
             return;
@@ -222,6 +246,8 @@ namespace oot::collview {
         overlay::SetWireThickness(s_Thick);
         SetPalette();
         terrain::SetPalette();
+        if (live) DrawLiveGrid(P);
+        if (!s_Enabled) return;
         float center[3];
         auto li = game::ReadLink();
         if (!freecam::Eye(center)) {
