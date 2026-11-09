@@ -6,7 +6,7 @@ Runs the game's void probe (64 rays, mod server needed) on the vertical plane fr
 cuts the map's collision with the same plane. In the picture, distance along the route goes left to right and
 height goes up. Background: green = nearest probe hit under 6 sideways, yellow 6..8, red 8 or more (voided while
 in the air). Lines: white terrain, pink air-wall material, red invisible walls, yellow climb walls, blue push
-walls, orange safe-path areas, purple void-out areas, light green loading zones.
+walls, orange safe-path areas, purple void-out areas, light green loading zones, cyan objects.
 """
 import argparse
 import json
@@ -27,7 +27,7 @@ import havok  # noqa: E402
 from client import Game  # noqa: E402
 
 KIND_COL = {'player': (255, 40, 40), 'climb': (255, 220, 0), 'push': (60, 140, 255), 'safepath': (255, 150, 40),
-            'void': (170, 60, 255), 'loading': (140, 255, 60), 'object': (245, 245, 245)}
+            'void': (170, 60, 255), 'loading': (140, 255, 60), 'object': (90, 230, 255)}
 TERRAIN_COL, AIRWALL_COL = (230, 230, 230), (255, 120, 200)
 
 
@@ -109,6 +109,7 @@ def main():
     ap.add_argument('--map', default='KokiriForest_Child')
     ap.add_argument('--out', default='slice.png')
     ap.add_argument('--scale', type=int, default=10, help='pixels per unit')
+    ap.add_argument('--no-probe', action='store_true', help='walls only (no mod server needed)')
     args = ap.parse_args()
     romfs.load_config()
     x1, z1, x2, z2 = args.coords
@@ -118,7 +119,10 @@ def main():
     n = np.array([-d[2], 0, d[0]], np.float32)
     a = np.array([x1, 0, z1], np.float32)
 
-    ds, dy, side = probe(np.array([x1, 0, z1]), d, length, y0, y1)
+    if args.no_probe:
+        ds, dy, side = 1.0, 1.0, np.zeros((0, 0), np.float32)
+    else:
+        ds, dy, side = probe(np.array([x1, 0, z1]), d, length, y0, y1)
     print('loading collision...')
     tt, tm = load_terrain(args.map)
     geom = load_geom(args.map)
