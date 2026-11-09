@@ -20,6 +20,10 @@ namespace oot::abyss {
         u32 s_Count;
         u32 s_Blocked;
         u64 s_Player; /* Link's player object, seen by the abyss decision each frame */
+        float s_LastPoint[3];
+        u32 s_Frozen = 0xFFFF;
+        float s_Trail[TrailMax][3];
+        int s_TrailHead, s_TrailCount;
     }
 
     HOOK_DEFINE_TRAMPOLINE(DecideHook) {
@@ -67,6 +71,36 @@ namespace oot::abyss {
         out->sideways = f(0x115C);
         return true;
     }
+    void Track() {
+        Anchor an;
+        if (!GetAnchor(&an) || !an.valid) { if (s_Frozen < 0xFFFF) s_Frozen++; return; }
+        bool moved = false;
+        for (int i = 0; i < 3; i++) if (an.point[i] != s_LastPoint[i]) moved = true;
+        if (!moved) { if (s_Frozen < 0xFFFF) s_Frozen++; return; }
+        s_Frozen = 0;
+        for (int i = 0; i < 3; i++) s_LastPoint[i] = an.point[i];
+        /* Trail: keep points at least 0.5 apart. */
+        if (s_TrailCount) {
+            const float* l = s_Trail[(s_TrailHead + TrailMax - 1) % TrailMax];
+            float dx = l[0] - an.point[0], dy = l[1] - an.point[1], dz = l[2] - an.point[2];
+            if (dx * dx + dy * dy + dz * dz < 0.25f) return;
+        }
+        for (int i = 0; i < 3; i++) s_Trail[s_TrailHead][i] = an.point[i];
+        s_TrailHead = (s_TrailHead + 1) % TrailMax;
+        if (s_TrailCount < TrailMax) s_TrailCount++;
+    }
+
+    u32 FramesFrozen() { return s_Frozen; }
+
+    int Trail(float (*out)[3], int max) {
+        int n = s_TrailCount < max ? s_TrailCount : max;
+        for (int k = 0; k < n; k++) {
+            const float* p = s_Trail[(s_TrailHead + TrailMax - 1 - k) % TrailMax];
+            for (int i = 0; i < 3; i++) out[k][i] = p[i];
+        }
+        return n;
+    }
+
     const Event& Last() { return s_Last; }
     u32 Count() { return s_Count; }
     u32 Blocked() { return s_Blocked; }

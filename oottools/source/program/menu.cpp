@@ -542,7 +542,14 @@ namespace oot::menu {
                         if (abyss::GetAnchor(&an) && an.valid) {
                             Fmt va; va.S("void anchor ").F(an.point[0], 1).S(" ").F(an.point[1], 1).S(" ").F(an.point[2], 1)
                                 .S("  sideways ").F(an.sideways, 2).S(" / 8");
+                            u32 fz = abyss::FramesFrozen();
+                            if (fz <= 1) va.S("  LIVE"); else va.S("  frozen ").I(fz).S("f");
                             overlay::Put(2, row++, va.b, an.sideways >= abyss::VoidRadius ? Red : an.sideways >= 6 ? Yellow : Green);
+                            auto fl = terrain::Under(an.point);
+                            char desc[80];
+                            terrain::Describe(fl, desc, sizeof(desc));
+                            Fmt sf; sf.S("  ground at anchor: ").S(desc);
+                            overlay::Put(2, row++, sf.b, Gray);
                         }
                     }
                     if (abyss::Count()) {
@@ -783,7 +790,7 @@ namespace oot::menu {
         if (s_Pins & PinFloor) {
             abyss::Anchor an;
             if (abyss::GetAnchor(&an) && an.valid) {
-                Fmt va; va.S("void ").F(an.sideways, 1).S("/8 from ").F(an.point[0], 1).S(",").F(an.point[2], 1);
+                Fmt va; va.S("void ").F(an.sideways, 1).S("/8 ").S(abyss::FramesFrozen() <= 1 ? "LIVE" : "frozen").S(" ").F(an.point[0], 1).S(",").F(an.point[2], 1);
                 line(va.b, an.sideways >= abyss::VoidRadius ? Red : an.sideways >= 6 ? Yellow : Green);
             }
         }
@@ -841,6 +848,7 @@ namespace oot::menu {
     }
 
     void GameTick() {
+        abyss::Track();
         for (auto& t : s_TickW) {
             if (!t.frames) continue;
             if (mem::Accessible(t.addr, 4, Perm_Rw)) *reinterpret_cast<u32*>(t.addr) = t.value;

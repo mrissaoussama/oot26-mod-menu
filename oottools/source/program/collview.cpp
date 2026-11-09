@@ -264,6 +264,18 @@ namespace oot::collview {
                     float p1[3] = {an.point[0] + c1 * abyss::VoidRadius, an.point[1], an.point[2] + s1 * abyss::VoidRadius};
                     DrawEdge(P, p0, p1, col);
                 }
+                /* Trail of remembered ground points: where the game found mapped ground. */
+                float trail[abyss::TrailMax][3];
+                int nt = abyss::Trail(trail, abyss::TrailMax);
+                overlay::SetWireColor(44, 0xFFFFC040);
+                for (int k = 1; k < nt; k++) {
+                    const float* t = trail[k];
+                    float a1[3] = {t[0] - 0.25f, t[1], t[2]}, b1[3] = {t[0] + 0.25f, t[1], t[2]};
+                    float a2[3] = {t[0], t[1], t[2] - 0.25f}, b2[3] = {t[0], t[1], t[2] + 0.25f};
+                    DrawEdge(P, a1, b1, 44);
+                    DrawEdge(P, a2, b2, 44);
+                }
+                if (abyss::FramesFrozen() <= 1) col = 41;
                 float up[3] = {an.point[0], an.point[1] + 2.0f, an.point[2]};
                 DrawEdge(P, an.point, up, col);
                 float xa[3] = {an.point[0] - 0.5f, an.point[1], an.point[2]}, xb[3] = {an.point[0] + 0.5f, an.point[1], an.point[2]};

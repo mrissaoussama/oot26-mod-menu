@@ -25,6 +25,14 @@ namespace oot::abyss {
     };
     bool GetAnchor(Anchor* out);
 
+    /* Called once per game frame: tracks whether the point is still being updated ("mapped ground" under or
+       level with Link) and keeps a trail of the points it took. */
+    void Track();
+    /* Game frames since the point last moved (0 = updated this frame). */
+    u32 FramesFrozen();
+    constexpr int TrailMax = 64;
+    int Trail(float (*out)[3], int max);
+
     void InstallHooks();
     const Event& Last();
     u32 Count();
