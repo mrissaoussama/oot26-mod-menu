@@ -18,6 +18,9 @@ namespace oot::gear {
     void OnFrame();
     /* Once per game frame: keeps the boot type at hover. */
     void GameTick();
+    /* Hook on Link's boot check (main+0x4b6eb0, part of his per-frame update): forces the hover boot type
+       right where the game sets it, and runs the Link tools before the physics step. */
+    void InstallHooks();
     const char* Status();
 
 }

@@ -118,9 +118,7 @@ namespace oot::freecam {
             travel::Poll();
             /* Game frame counter (PracticeROM: main+0x4E84BA0): Link tools run once per game frame here,
                on the game's thread, instead of once per presented frame. */
-            static u32 s_LastGameFrame;
-            u32 gf = *reinterpret_cast<const u32*>(mem::MainBase() + 0x4E84BA0);
-            if (gf != s_LastGameFrame) { s_LastGameFrame = gf; menu::GameTick(); }
+            /* Link tools run from Link's own update (gear.cpp boot check hook), before physics. */
             u64 self = reinterpret_cast<u64>(cam);
             bool target = self == GameCamera();
             for (int i = 0; i < s_TargetCount && !target; i++) target = s_Targets[i] == self;

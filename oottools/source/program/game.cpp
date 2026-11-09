@@ -261,69 +261,76 @@ namespace oot::game {
             for (int i = 0; i < s_PhysCount; i++) {
                 if (!mem::Accessible(s_Phys[i], 0x48, Perm_Rw)) continue;
                 double off = reinterpret_cast<const double*>(s_Phys[i])[1] - li.pos[1];
-                if (off > 0.55 && off < 0.62) out[n++] = s_Phys[i];
+                if (off > 0.575 && off < 0.595) out[n++] = s_Phys[i];
             }
             return n;
         }
     }
 
-    /* Called once per game frame (game thread). */
+    /* Called once per game frame from Link's update, before the physics step. */
     void AirControl(const AirSettings& s, u64 buttons, u64 prevButtons, s32 lx, s32 ly) {
-        static int s_ArcFrame = -1;     /* frames since an air jump started, -1 = none */
-        static double s_ArcBase;        /* Link's height when it started */
-        static bool s_Hovering;
-        static double s_HoverY;
+        static int s_ArcFrame = -1;             /* frames since an air jump started, -1 = none */
+        static double s_ArcBase[MaxPhys];       /* each live record's height when it started */
+        static double s_LastWritten;            /* height written into the first live record last frame */
+        static int s_ArcCount;
+        static bool s_Holding;
+        static double s_HoldY[MaxPhys];
         static float s_PrevY;
         static int s_AirFrames;
-        if (!s.airJump && !s.steer && !s.hover) { s_ArcFrame = -1; s_Hovering = false; return; }
+        if (!s.airJump && !s.steer && !s.hover) { s_ArcFrame = -1; s_Holding = false; return; }
         LinkInfo li = ReadLink();
-        if (!li.valid) { s_ArcFrame = -1; s_Hovering = false; return; }
-        /* Bit 0x40 of the state byte also stays set while standing after some landings: count frames with
-           vertical motion instead. */
+        if (!li.valid) { s_ArcFrame = -1; s_Holding = false; return; }
         float dyFrame = li.pos[1] - s_PrevY;
         s_PrevY = li.pos[1];
+        bool air = li.stateBits & 0x40;
         bool moving = dyFrame > 0.005f || dyFrame < -0.005f;
-        if ((li.stateBits & 0x40) && (moving || s_ArcFrame >= 0 || s_Hovering)) s_AirFrames++;
-        else if (!(li.stateBits & 0x40) || !moving) s_AirFrames = 0;
-        bool inAir = s_AirFrames >= 2 || s_ArcFrame >= 0 || s_Hovering;
+        if (air && (moving || s_ArcFrame >= 0 || s_Holding)) s_AirFrames++;
+        else s_AirFrames = 0;
+        bool inAir = s_AirFrames >= 2 || s_ArcFrame >= 0 || s_Holding;
         bool jumpEdge = (buttons & pad::X) && !(prevButtons & pad::X);
         u64 live[MaxPhys];
         int nLive = FindPhysics(false) ? LiveRecords(li, live) : 0;
+        auto recY = [&](int i) -> double& { return reinterpret_cast<double*>(live[i])[1]; };
 
         if (s.airJump && jumpEdge && inAir) {
             if (nLive) {
+                for (int i = 0; i < nLive; i++) s_ArcBase[i] = recY(i);
+                s_ArcCount = nLive;
                 s_ArcFrame = 0;
-                s_ArcBase = li.pos[1];
-                s_Hovering = false;
+                s_LastWritten = recY(0);
+                s_Holding = false;
                 Line l; l << "[oottools] air jump start, live records "; l.Dec(nLive);
             } else {
                 Line l; l << "[oottools] air jump ignored: no live physics records";
             }
         }
-        /* Air jump: the rising half of a jump arc, one game frame at a time (30 per second), written into the
-           live records; from the top the game's own fall takes over (with its collision). */
+        /* Air jump: a whole jump arc written into the live records each game frame (rise and fall). It ends when
+           Link lands, or when the floor pushes him up against what was written (then the game takes over). */
         if (s_ArcFrame >= 0) {
-            s_ArcFrame++;
-            double t = s_ArcFrame / 30.0, g = double(s.gravityPerFrame) * 30.0;
-            double v = s.launchSpeed - g * t;
-            if (v <= 0 || !nLive || (!(li.stateBits & 0x40) && s_ArcFrame > 3)) {
-                Line l; l << "[oottools] air jump top after "; l.Dec(s_ArcFrame) << " frames";
+            bool pushed = nLive && recY(0) > s_LastWritten + 0.02;
+            if (!nLive || nLive != s_ArcCount || pushed || (!air && s_ArcFrame > 2) || s_ArcFrame > 150) {
+                Line l; l << "[oottools] air jump end after "; l.Dec(s_ArcFrame) << " frames" << (pushed ? " (floor)" : "");
                 s_ArcFrame = -1;
             } else {
-                double target = s_ArcBase + s.launchSpeed * t - 0.5 * g * t * t;
-                double dy = target - li.pos[1];
-                for (int i = 0; i < nLive; i++) reinterpret_cast<double*>(live[i])[1] += dy;
+                s_ArcFrame++;
+                double t = s_ArcFrame / 30.0, g = double(s.gravityPerFrame) * 30.0;
+                double v = s.launchSpeed - g * t;
+                if (v < -15.0) t = (s.launchSpeed + 15.0) / g;  /* terminal speed: keep the curve continuous */
+                double dy = s.launchSpeed * t - 0.5 * g * t * t;
+                if (v < -15.0) dy += -15.0 * (s_ArcFrame / 30.0 - t);
+                for (int i = 0; i < nLive; i++) recY(i) = s_ArcBase[i] + dy;
+                s_LastWritten = recY(0);
             }
         }
         /* Hold height: once Link starts to fall, keep the height he had. */
-        if (s.hover && s_ArcFrame < 0 && (li.stateBits & 0x40) && nLive) {
-            if (!s_Hovering && dyFrame < -0.005f) { s_HoverY = li.pos[1] - dyFrame; s_Hovering = true; }
-            if (s_Hovering) {
-                double dy = s_HoverY - li.pos[1];
-                for (int i = 0; i < nLive; i++) reinterpret_cast<double*>(live[i])[1] += dy;
+        if (s.hover && s_ArcFrame < 0 && air && nLive) {
+            if (!s_Holding && dyFrame < -0.005f) {
+                for (int i = 0; i < nLive; i++) s_HoldY[i] = recY(i) - dyFrame;
+                s_Holding = true;
             }
-        } else if (!(li.stateBits & 0x40) || !s.hover) {
-            s_Hovering = false;
+            if (s_Holding) for (int i = 0; i < nLive; i++) recY(i) = s_HoldY[i];
+        } else if (!air || !s.hover) {
+            s_Holding = false;
         }
         if (s.steer && inAir && (lx || ly) && nLive) {
             float r[2], f[2];

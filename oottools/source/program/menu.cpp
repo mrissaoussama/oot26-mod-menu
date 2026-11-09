@@ -36,7 +36,7 @@ namespace oot::menu {
         bool s_Open;
         bool s_PendingRecord;
         bool s_MoonJump;
-        game::AirSettings s_Air{false, false, 4.5f, 0.93f, 4.0f};
+        game::AirSettings s_Air{false, false, 6.5f, 0.93f, 4.0f};
         u64 s_AirPrev;
         bool s_RetryMode;
         constexpr int RepeatChoices[] = {1, 3, 5, 10, 0}; /* 0 = until stopped */
@@ -202,7 +202,8 @@ namespace oot::menu {
             s_Air.airJump = settings::GetInt("airjump", 0);
             s_Air.steer = settings::GetInt("steer", 0);
             s_Air.hover = settings::GetInt("hover", 0);
-            s_Air.launchSpeed = settings::GetFloat("air_launch", 4.5f);
+            s_Air.launchSpeed = settings::GetFloat("air_launch", 6.5f);
+            if (s_Air.launchSpeed == 4.5f) s_Air.launchSpeed = 6.5f;
             s_Air.gravityPerFrame = settings::GetFloat("air_gravity", 0.93f);
             s_Air.steerSpeed = settings::GetFloat("air_steer_speed", 4.0f);
             collview::SetEnabled(settings::GetInt("view", 0));
@@ -823,7 +824,6 @@ namespace oot::menu {
             if (mem::Accessible(t.addr, 4, Perm_Rw)) *reinterpret_cast<u32*>(t.addr) = t.value;
             t.frames--;
         }
-        gear::GameTick();
         if (s_Open) { s_AirPrev = 0; return; }
         auto eff = pad::Effective();
         game::MoonJump(s_MoonJump && (eff.buttons & pad::X), 6.0);

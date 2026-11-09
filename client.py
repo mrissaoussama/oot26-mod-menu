@@ -170,7 +170,7 @@ class Game:
         b = self.call('pattern_search', payload)
         return [struct.unpack_from('<QI', b, i)[:2] for i in range(0, len(b), 16)]
 
-    def air(self, air_jump=True, steer=True, launch=4.5, gravity=0.93, steer_speed=4.0):
+    def air(self, air_jump=True, steer=True, launch=6.5, gravity=0.93, steer_speed=4.0):
         self.call('air', struct.pack('<BBHfff', air_jump, steer, 0, launch, gravity, steer_speed))
 
     def physics_list(self):
