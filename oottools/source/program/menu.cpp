@@ -17,6 +17,7 @@
 #include "travel.hpp"
 #include "params.hpp"
 #include "gear.hpp"
+#include "abyss.hpp"
 #include "mem.hpp"
 #include <cstring>
 
@@ -535,6 +536,12 @@ namespace oot::menu {
                         if (params::ScanPercent() >= 0) nv.S("  finding ").I(params::ScanPercent()).S("%");
                         else if (params::NoVoid()) nv.S("  blocks ").I(params::Found());
                         Item(row++, LinkNoVoid, nv.b, params::NoVoid() ? Green : White);
+                    }
+                    if (abyss::Count()) {
+                        const auto& e = abyss::Last();
+                        Fmt ab; ab.S("last abyss: type ").I(e.type).S(e.blocked ? " (blocked)" : "").S(" at ").F(e.pos[0], 1).S(" ").F(e.pos[1], 1).S(" ").F(e.pos[2], 1)
+                            .S("  fall ").F(e.fallMeasure, 2).S("  f28 ").H(e.flags28).S(" f13e8 ").H(e.flags13e8);
+                        overlay::Put(2, row++, ab.b, Gray);
                     }
                     Item(row++, LinkRescan, "Rescan physics records");
                     break;

@@ -8,6 +8,7 @@
 #include "freecam.hpp"
 #include "collview.hpp"
 #include "gear.hpp"
+#include "abyss.hpp"
 #include <atomic>
 
 extern "C" void* nvnBootstrapLoader(const char*);
@@ -80,6 +81,7 @@ extern "C" void exl_main(void* x0, void* x1) {
     oot::pad::InstallHooks();
     oot::freecam::InstallHooks();
     oot::gear::InstallHooks();
+    oot::abyss::InstallHooks();
     BootstrapHook::InstallAtFuncPtr(nvnBootstrapLoader);
     oot::probe::Install();
     { oot::Line l; l << "[oottools] hooks installed"; }
