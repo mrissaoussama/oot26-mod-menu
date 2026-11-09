@@ -91,6 +91,7 @@ namespace oot::game {
             bool regionOk;
             u64 bytesDone, bytesTotal, t0;
             int n;
+            bool narrow; /* first pass over the range where Link's record usually is */
             u64 found[MaxPhys];
         } s_Scan;
 
@@ -98,11 +99,13 @@ namespace oot::game {
             auto& heap = exl::util::mem_layout::s_Heap;
             s_Scan = {};
             s_Scan.active = true;
-            s_Scan.addr = heap.m_Start;
-            s_Scan.end = heap.GetEnd();
+            /* Link's record has always been in 0x2160000000..0x2168000000 (PracticeROM POS_RANGES): try that first. */
+            s_Scan.narrow = true;
+            s_Scan.addr = 0x2160000000;
+            s_Scan.end = 0x2168000000;
             s_Scan.t0 = svcGetSystemTick();
             /* Mapped size for the progress display. */
-            for (u64 a = heap.m_Start; a < s_Scan.end;) {
+            for (u64 a = s_Scan.addr; a < s_Scan.end;) {
                 MemoryInfo info{};
                 u32 page = 0;
                 if (R_FAILED(svcQueryMemory(&info, &page, a)) || info.addr + info.size <= a) break;
@@ -145,6 +148,15 @@ namespace oot::game {
             s_Scan.bytesDone += done;
             s_Scan.addr = a;
             if (a >= s_Scan.regionEnd - 24) s_Scan.addr = s_Scan.regionEnd;
+        }
+        if (s_Scan.narrow && s_Scan.addr >= s_Scan.end && s_Scan.n == 0) {
+            /* nothing in the usual range: scan the whole heap */
+            auto& heap = exl::util::mem_layout::s_Heap;
+            s_Scan.narrow = false;
+            s_Scan.addr = heap.m_Start;
+            s_Scan.end = heap.GetEnd();
+            s_Scan.regionEnd = 0;
+            return;
         }
         if (s_Scan.addr >= s_Scan.end || s_Scan.n >= MaxPhys) {
             s_Scan.active = false;
