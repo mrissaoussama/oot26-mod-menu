@@ -60,12 +60,12 @@ namespace oot::menu {
         u64 s_FcPrev;
 
         /* HUD pins. */
-        enum Pin : u32 { PinInputs = 1, PinPos = 2, PinVel = 4, PinHealth = 8, PinFrame = 16, PinFloor = 32 };
+        enum Pin : u32 { PinInputs = 1, PinPos = 2, PinVel = 4, PinHealth = 8, PinFrame = 16, PinFloor = 32, PinVoid = 64 };
         u32 s_Pins = PinInputs | PinPos | PinVel | PinFrame;
         int s_Ctrl;          /* controller display: 0 off, 1 small, 2 large */
         int s_Corner;        /* 0 TL, 1 TR, 2 BL, 3 BR */
         int s_PinWatches;    /* first N custom watches */
-        enum SettingItem { SetHud, SetCorner, SetInputs, SetCtrl, SetPos, SetVel, SetHealth, SetFrame, SetFloor, SetWatches, SetCombo, SetReload, SetItems };
+        enum SettingItem { SetHud, SetCorner, SetInputs, SetCtrl, SetPos, SetVel, SetHealth, SetFrame, SetFloor, SetVoid, SetWatches, SetCombo, SetReload, SetItems };
 
         constexpr int Slots = 3;
         float s_Slots[Slots][3];
@@ -352,6 +352,7 @@ namespace oot::menu {
                         case SetHealth: s_Pins ^= PinHealth; break;
                         case SetFrame: s_Pins ^= PinFrame; break;
                         case SetFloor: s_Pins ^= PinFloor; break;
+                        case SetVoid: s_Pins ^= PinVoid; break;
                         case SetWatches: s_PinWatches = (s_PinWatches + 1) % (watches::Max + 1); break;
                         case SetCombo:
                             s_Combo = (s_Combo + 1) % int(sizeof(Combos) / sizeof(Combos[0]));
@@ -687,6 +688,7 @@ namespace oot::menu {
                     Fmt h; h.S("  pin health: ").S(onoff(s_Pins & PinHealth)); Item(row++, SetHealth, h.b);
                     Fmt i; i.S("  pin frame + TAS frame: ").S(onoff(s_Pins & PinFrame)); Item(row++, SetFrame, i.b);
                     Fmt fl; fl.S("  pin floor type (needs collision view on): ").S(onoff(s_Pins & PinFloor)); Item(row++, SetFloor, fl.b);
+                    Fmt vo; vo.S("  pin void check (distance, live/frozen, off states): ").S(onoff(s_Pins & PinVoid)); Item(row++, SetVoid, vo.b);
                     Fmt w; w.S("  pin custom watches: ").I(s_PinWatches); Item(row++, SetWatches, w.b);
                     Fmt cb; cb.S("Combo hold: ").S(Combos[s_Combo].name); Item(row++, SetCombo, cb.b);
                     Item(row++, SetReload, "Reload sd:/oottools/watches.txt");
@@ -790,11 +792,16 @@ namespace oot::menu {
             Fmt v; v.S("vel ").F(li.vel[0], 2).S(" ").F(li.vel[1], 2).S(" ").F(li.vel[2], 2).S((li.stateBits & 0x40) ? " air" : " gnd");
             line(v.b, White);
         }
-        if (s_Pins & PinFloor) {
+        if (s_Pins & PinVoid) {
             abyss::Anchor an;
             if (abyss::GetAnchor(&an) && an.valid) {
-                Fmt va; va.S("void ").F(an.sideways, 1).S("/8 ").S(abyss::FramesFrozen() <= 1 ? "LIVE" : "frozen").S(" ").F(an.point[0], 1).S(",").F(an.point[2], 1);
-                line(va.b, an.sideways >= abyss::VoidRadius ? Red : an.sideways >= 6 ? Yellow : Green);
+                bool off = an.skip1c54 || an.skip37c || an.state7e8 == 2;
+                Fmt va; va.S("void ").F(an.sideways, 1).S("/8 ").S(abyss::FramesFrozen() <= 1 ? "LIVE" : "frozen");
+                va.S(off ? "  chk OFF" : "  chk on").S(" ").I(an.skip1c54).I(an.skip37c).S("/").I(an.state7e8);
+                if (params::NoVoid()) va.S("  novoid");
+                line(va.b, off ? Green : an.sideways >= abyss::VoidRadius ? Red : an.sideways >= 6 ? Yellow : Green);
+            } else {
+                line("void: no ground point", Gray);
             }
         }
         if ((s_Pins & PinFloor) && collview::Enabled()) {
