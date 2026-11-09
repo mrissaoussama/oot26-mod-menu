@@ -147,6 +147,22 @@ TAS load/play/stop/record/play file, pause/step, menu, overlay info, air setting
 Untested in game yet: air jump/steering, background physics scan, HUD, repeat count, settings file,
 watches, combo choice, teleport velocity reset, actor create probe (main+0x2c2b220, logs 40 calls).
 
+## Added 2026-11-09 (later)
+
+- Actors page: nearest actors (vtable main+0x4B25E18, name at +0x20, pos +0x31C), A teleport to, X delete,
+  Y freeze/unfreeze (ports of viewer delete_actor / freeze_actor), R rescan (heap 0x2140000000..0x2160000000).
+- Spawner: actor list from sd:/oottools/actors.txt (mod/actors.txt, from ACTORS.csv); A writes the actor name
+  into every drop blackboard (viewer drop_slots/set_drop: pots, grass, rocks, chests), break one to spawn it;
+  "Restore original drops" puts the old names back.
+- Collision page: compound instance records near Link (viewer static_instances: quaternion, translation,
+  state 0x20 at +28, 0xFFFF at +30, scale at +32), toggle one (scale 1e-4 / restore), X all within 5 m,
+  Y restore all, radar of nearby pieces. Names of pieces are not shown yet (need the loaded tile's owners,
+  viewer tile_info / havok.instance_records).
+- HUD: pinnable items, controller picture (small/large), corner choice; pause reads the pad itself.
+- Ground material under Link: not found yet (no field matched material ids at two spots, one pointer level).
+- Actor create API: probes at main+0x2c2b220 (createActorAndConnectSync wrapper, 1 caller) and main+0xf220
+  (4 args, 103 callers) log their first calls.
+
 ## Phases
 
 ### Phase 0: feasibility (first)

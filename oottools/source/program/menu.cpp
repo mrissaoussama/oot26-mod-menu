@@ -9,6 +9,7 @@
 #include "settings.hpp"
 #include "watches.hpp"
 #include "actors.hpp"
+#include "collision.hpp"
 #include <cstring>
 
 namespace oot::menu {
@@ -22,7 +23,7 @@ namespace oot::menu {
         int s_Combo;
         u64 OpenCombo() { return Combos[s_Combo].hold | pad::Down; }
 
-        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner };
+        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision };
 
         bool s_Open;
         bool s_PendingRecord;
@@ -36,6 +37,10 @@ namespace oot::menu {
         bool s_WasPlaying;
         char s_LastFile[96];
         bool s_Hud;
+
+        /* Collision page. */
+        collision::Piece s_CollList[12];
+        int s_CollShown;
 
         /* Actors page. */
         actors::Actor s_ActorList[14];
@@ -143,7 +148,8 @@ namespace oot::menu {
 
         int ItemCount() {
             switch (s_Page) {
-                case Page::Main: return 7;
+                case Page::Main: return 8;
+                case Page::Collision: return s_CollShown > 0 ? s_CollShown : 1;
                 case Page::Actors: return s_ActorShown > 0 ? s_ActorShown : 1;
                 case Page::Spawner: return s_SpawnCount + 1;
                 case Page::Settings: return SetItems;
@@ -225,6 +231,7 @@ namespace oot::menu {
             if (p == Page::Tas) ListFiles();
             if (p == Page::Actors && actors::ScanPercent() < 0) actors::StartScan();
             if (p == Page::Spawner && s_SpawnCount < 0) LoadSpawnList();
+            if (p == Page::Collision && collision::ScanPercent() < 0) collision::StartScan(40.0f);
         }
 
         void SaveRecording() {
@@ -249,8 +256,9 @@ namespace oot::menu {
                     else if (s_Cursor == 1) Enter(Page::Tas);
                     else if (s_Cursor == 2) Enter(Page::Actors);
                     else if (s_Cursor == 3) Enter(Page::Spawner);
-                    else if (s_Cursor == 4) Enter(Page::Watches);
-                    else if (s_Cursor == 5) Enter(Page::Settings);
+                    else if (s_Cursor == 4) Enter(Page::Collision);
+                    else if (s_Cursor == 5) Enter(Page::Watches);
+                    else if (s_Cursor == 6) Enter(Page::Settings);
                     else Toggle();
                     break;
                 case Page::Tas:
@@ -294,6 +302,9 @@ namespace oot::menu {
                             SetStatus(game::Teleport(pos) ? "teleported to actor" : "physics scan running, try again");
                         }
                     }
+                    break;
+                case Page::Collision:
+                    if (s_Cursor < s_CollShown) SetStatus(collision::Toggle(s_CollList[s_Cursor].rec) ? "toggled (move Link to wake physics)" : "toggle failed");
                     break;
                 case Page::Spawner:
                     if (s_Cursor == 0) {
@@ -405,6 +416,11 @@ namespace oot::menu {
                     }
                 }
             }
+            if (s_Page == Page::Collision) {
+                if (Pressed(now, pad::X)) { Fmt f; f.S("disabled ").I(collision::DisableWithin(5.0f)).S(" pieces within 5 m"); SetStatus(f.b); }
+                if (Pressed(now, pad::Y)) { Fmt f; f.S("restored ").I(collision::RestoreAll()).S(" pieces"); SetStatus(f.b); }
+                if (Pressed(now, pad::R)) { collision::StartScan(40.0f); SetStatus("rescanning collision"); }
+            }
             if (s_Page == Page::Spawner && count) {
                 if (Pressed(now, pad::Right)) s_Cursor = (s_Cursor + 14) % count;
                 if (Pressed(now, pad::Left)) s_Cursor = (s_Cursor + count - 14 % count) % count;
@@ -448,9 +464,10 @@ namespace oot::menu {
                     Item(row++, 1, "TAS");
                     Item(row++, 2, "Actors");
                     Item(row++, 3, "Spawner");
-                    Item(row++, 4, "Watches");
-                    Item(row++, 5, "Settings");
-                    Item(row++, 6, "Close");
+                    Item(row++, 4, "Collision");
+                    Item(row++, 5, "Watches");
+                    Item(row++, 6, "Settings");
+                    Item(row++, 7, "Close");
                     break;
                 case Page::Link: {
                     overlay::Put(1, row++, "Link", Yellow);
@@ -505,6 +522,36 @@ namespace oot::menu {
                         Item(row++, i, a.b);
                     }
                     if (!s_ActorShown && actors::ScanPercent() < 0) overlay::Put(2, row++, "no actors found (R to rescan)", Gray);
+                    break;
+                }
+                case Page::Collision: {
+                    overlay::Put(1, row++, "Collision  A toggle  X off <5m  Y restore  R scan", Yellow);
+                    if (collision::ScanPercent() >= 0) { Fmt f; f.S("scanning ").I(collision::ScanPercent()).S("%"); overlay::Put(2, row++, f.b, Gray); }
+                    s_CollShown = collision::Nearest(s_CollList, 12);
+                    for (int i = 0; i < s_CollShown; i++) {
+                        const auto& c = s_CollList[i];
+                        Fmt a; a.F(c.dist, 1).S("m  ").F(c.pos[0], 1).S(",").F(c.pos[1], 1).S(",").F(c.pos[2], 1).S(c.disabled ? "  OFF" : "");
+                        char clip[27];
+                        int k = 0;
+                        for (; a.b[k] && k < 26; k++) clip[k] = a.b[k];
+                        clip[k] = 0;
+                        Item(row++, i, clip, c.disabled ? Red : White);
+                    }
+                    if (!s_CollShown && collision::ScanPercent() < 0) overlay::Put(2, row++, "nothing found (R to rescan)", Gray);
+                    /* radar: top-down, Link in the middle, 1 px = 0.125 m (25 m across) */
+                    {
+                        auto li = game::ReadLink();
+                        int R = 100, cx = overlay::Cols * 8 - R - 6, cy = 3 * 16 + R;
+                        overlay::Frame(cx - R, cy - R, 2 * R, 2 * R, 0xFF808080);
+                        overlay::Circle(cx, cy, 3, 0xFFFFFFFF, true);
+                        for (int i = s_CollShown - 1; i >= 0; i--) {
+                            const auto& c = s_CollList[i];
+                            int x = cx + int((c.pos[0] - li.pos[0]) * 8.0f), y = cy + int((c.pos[2] - li.pos[2]) * 8.0f);
+                            if (x < cx - R || x >= cx + R || y < cy - R || y >= cy + R) continue;
+                            u32 col = c.disabled ? 0xFF4040FF : (i == s_Cursor ? 0xFF40E0FF : 0xFF40C040);
+                            overlay::Circle(x, y, i == s_Cursor ? 4 : 2, col, true);
+                        }
+                    }
                     break;
                 }
                 case Page::Spawner: {
@@ -679,6 +726,7 @@ namespace oot::menu {
     void OnFrame() {
         game::PhysicsScanStep(32ull << 20);
         actors::Step(32ull << 20);
+        collision::Step(32ull << 20);
         u64 now = pad::LatestReal().buttons;
         static u64 s_ComboPrev;
         static u64 s_ComboPrev2;
