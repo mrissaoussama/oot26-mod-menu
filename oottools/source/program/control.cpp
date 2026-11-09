@@ -41,6 +41,7 @@ namespace oot::control {
         s_PrevButtons = pad::LatestReal().buttons;
         while (s_Paused.load() && s_Steps.load() == 0) {
             svcSleepThread(4'000'000);
+            pad::PollNow();
             u64 now = pad::LatestReal().buttons;
             CheckCombos(now, s_PrevButtons);
             s_PrevButtons = now;

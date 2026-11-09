@@ -17,10 +17,17 @@ namespace oot::overlay {
 
     /* Canvas (character cells). Changes are drawn on the next present. */
     void Show(bool visible);
-    /* HUD: only the top HudRows rows are copied, shown while the menu is closed. */
-    constexpr int HudRows = 2;
+    /* HUD: only the top rows rows are copied, shown while the menu is closed, in a screen corner
+       (0 top left, 1 top right, 2 bottom left, 3 bottom right). */
     void ShowHud(bool visible);
     bool HudVisible();
+    void SetHudRows(int rows);
+    void SetHudCorner(int corner);
+
+    /* Shapes drawn after the text, in canvas pixels (one character cell is 8x16). Cleared by Clear(). */
+    void FillRect(int x, int y, int w, int h, u32 color);
+    void Frame(int x, int y, int w, int h, u32 color);
+    void Circle(int cx, int cy, int r, u32 color, bool fill);
     bool Visible();
     void Clear();
     void Put(int col, int row, const char* text, u32 color = 0xFFFFFFFF);

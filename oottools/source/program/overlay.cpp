@@ -57,7 +57,18 @@ namespace oot::overlay {
         std::atomic<u32> s_TexturesGeneration{0};
         u32 s_RecordedGeneration = ~0u;
         CommandHandle s_Handles[MaxTextures];
-        CommandHandle s_HudHandles[MaxTextures];
+        CommandHandle s_HudHandles[MaxTextures][Rows + 1];
+        u32 s_HudValid;      /* bit n: copies for n rows are recorded */
+        int s_HudCorner;     /* corner the recorded copies use */
+        std::atomic<int> s_HudRowsWanted{2};
+        std::atomic<int> s_HudCornerWanted{0};
+        int s_Recordings;
+        constexpr int MaxRecordings = 1200; /* command memory guard */
+
+        struct Prim { u8 kind; s16 x, y, w, h; u32 color; };
+        constexpr int MaxPrims = 256;
+        Prim s_Prims[MaxPrims];
+        int s_PrimCount;
 
         std::atomic<u32> s_State{0};
         u32 s_FailStep;
@@ -149,27 +160,45 @@ namespace oot::overlay {
             return true;
         }
 
+        void CopyRect(int rows, int corner, int& x, int& y, int& w, int& h) {
+            w = PixW * s_Scale;
+            h = rows * font::Height * s_Scale;
+            int m = 24 * s_Scale;
+            x = (corner & 1) ? int(s_Width) - w - m : m;
+            y = (corner & 2) ? int(s_Height) - h - m : m;
+            if (x < 0) x = 0;
+            if (y < 0) y = 0;
+            if (x + w > int(s_Width)) w = s_Width - x;
+            if (y + h > int(s_Height)) h = s_Height - y;
+        }
+
+        CommandHandle RecordCopy(void* texture, int x, int y, int w, int h) {
+            CopyRegion r{x, y, 0, w, h, 1};
+            CmdBeginRecording(&s_Cmd);
+            CmdCopyBufferToTexture(&s_Cmd, PoolGetBufferAddress(&s_PixelPool), texture, nullptr, &r, 0);
+            s_Recordings++;
+            return CmdEndRecording(&s_Cmd);
+        }
+
         void Record() {
             int n = s_TextureCount.load();
-            BufferAddress src = PoolGetBufferAddress(&s_PixelPool);
-            int w = PixW * s_Scale, h = PixH * s_Scale;
-            int x = 24 * s_Scale, y = 24 * s_Scale;
-            if (x + w > static_cast<int>(s_Width)) w = s_Width - x;
-            if (y + h > static_cast<int>(s_Height)) h = s_Height - y;
-            int hudH = HudRows * font::Height * s_Scale;
-            if (hudH > h) hudH = h;
-            for (int i = 0; i < n; i++) {
-                CopyRegion r{x, y, 0, w, h, 1};
-                CmdBeginRecording(&s_Cmd);
-                CmdCopyBufferToTexture(&s_Cmd, src, s_Textures[i], nullptr, &r, 0);
-                s_Handles[i] = CmdEndRecording(&s_Cmd);
-                CopyRegion hr{x, y, 0, w, hudH, 1};
-                CmdBeginRecording(&s_Cmd);
-                CmdCopyBufferToTexture(&s_Cmd, src, s_Textures[i], nullptr, &hr, 0);
-                s_HudHandles[i] = CmdEndRecording(&s_Cmd);
-            }
+            int x, y, w, h;
+            CopyRect(Rows, 0, x, y, w, h);
+            for (int i = 0; i < n; i++) s_Handles[i] = RecordCopy(s_Textures[i], x, y, w, h);
+            s_HudValid = 0;
             s_RecordedGeneration = s_TexturesGeneration.load();
             Line l; l << "[oottools] overlay recorded copies for "; l.Dec(n) << " textures";
+        }
+
+        bool EnsureHud(int rows, int corner) {
+            if (corner != s_HudCorner) { s_HudValid = 0; s_HudCorner = corner; }
+            if (s_HudValid & (1u << rows)) return true;
+            if (s_Recordings + MaxTextures > MaxRecordings) return false;
+            int x, y, w, h;
+            CopyRect(rows, corner, x, y, w, h);
+            for (int i = 0; i < s_TextureCount.load(); i++) s_HudHandles[i][rows] = RecordCopy(s_Textures[i], x, y, w, h);
+            s_HudValid |= 1u << rows;
+            return true;
         }
 
         u32 Swizzle(u32 c) {
@@ -206,6 +235,40 @@ namespace oot::overlay {
                                 for (int sx = 0; sx < s; sx++) PutPixel(row, (c * font::Width + gx) * s + sx, col);
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        void Plot(int x, int y, u32 color, int maxRows) {
+            int s = s_Scale;
+            if (x < 0 || y < 0 || x >= PixW || y >= maxRows * font::Height) return;
+            u64 pitch = u64(PixW * s) * s_Bpp;
+            for (int sy = 0; sy < s; sy++) {
+                u8* row = s_PixelMem + (u64(y) * s + sy) * pitch;
+                for (int sx = 0; sx < s; sx++) PutPixel(row, x * s + sx, color);
+            }
+        }
+
+        void RenderPrims(int rows) {
+            for (int i = 0; i < s_PrimCount; i++) {
+                const Prim& p = s_Prims[i];
+                switch (p.kind) {
+                    case 0:
+                        for (int y = p.y; y < p.y + p.h; y++) for (int x = p.x; x < p.x + p.w; x++) Plot(x, y, p.color, rows);
+                        break;
+                    case 1:
+                        for (int x = p.x; x < p.x + p.w; x++) { Plot(x, p.y, p.color, rows); Plot(x, p.y + p.h - 1, p.color, rows); }
+                        for (int y = p.y; y < p.y + p.h; y++) { Plot(p.x, y, p.color, rows); Plot(p.x + p.w - 1, y, p.color, rows); }
+                        break;
+                    default: {
+                        int r = p.w;
+                        for (int y = -r; y <= r; y++)
+                            for (int x = -r; x <= r; x++) {
+                                int d = x * x + y * y;
+                                bool in = p.kind == 3 ? d <= r * r : (d <= r * r && d >= (r - 1) * (r - 1));
+                                if (in) Plot(p.x + x, p.y + y, p.color, rows);
+                            }
                     }
                 }
             }
@@ -248,8 +311,10 @@ namespace oot::overlay {
         if (st == 0 && !Init()) return;
         if (s_RecordedGeneration != s_TexturesGeneration.load()) Record();
         if (index < 0 || index >= s_TextureCount.load()) return;
-        if (s_Dirty.exchange(false)) Render(full ? Rows : HudRows);
-        QueueSubmitCommands(queue, 1, full ? &s_Handles[index] : &s_HudHandles[index]);
+        int rows = full ? Rows : s_HudRowsWanted.load();
+        if (!full && !EnsureHud(rows, s_HudCornerWanted.load())) return;
+        if (s_Dirty.exchange(false)) { Render(rows); RenderPrims(rows); }
+        QueueSubmitCommands(queue, 1, full ? &s_Handles[index] : &s_HudHandles[index][rows]);
     }
 
     void Show(bool visible) {
@@ -266,7 +331,28 @@ namespace oot::overlay {
 
     bool HudVisible() { return s_Hud.load(); }
 
+    void SetHudRows(int rows) {
+        if (rows < 1) rows = 1;
+        if (rows > Rows) rows = Rows;
+        s_HudRowsWanted.store(rows);
+    }
+
+    void SetHudCorner(int corner) { s_HudCornerWanted.store(corner & 3); }
+
+    namespace {
+        void AddPrim(u8 kind, int x, int y, int w, int h, u32 color) {
+            if (s_PrimCount >= MaxPrims) return;
+            s_Prims[s_PrimCount++] = Prim{kind, s16(x), s16(y), s16(w), s16(h), color};
+            s_Dirty.store(true);
+        }
+    }
+
+    void FillRect(int x, int y, int w, int h, u32 color) { AddPrim(0, x, y, w, h, color); }
+    void Frame(int x, int y, int w, int h, u32 color) { AddPrim(1, x, y, w, h, color); }
+    void Circle(int cx, int cy, int r, u32 color, bool fill) { AddPrim(fill ? 3 : 2, cx, cy, r, 0, color); }
+
     void Clear() {
+        s_PrimCount = 0;
         memset(s_Chars, ' ', sizeof(s_Chars));
         for (int r = 0; r < Rows; r++) {
             s_RowBg[r] = Background;

@@ -35,6 +35,13 @@ namespace oot::menu {
         bool s_WasPlaying;
         char s_LastFile[96];
         bool s_Hud;
+        /* HUD pins. */
+        enum Pin : u32 { PinInputs = 1, PinPos = 2, PinVel = 4, PinHealth = 8, PinFrame = 16 };
+        u32 s_Pins = PinInputs | PinPos | PinVel | PinFrame;
+        int s_Ctrl;          /* controller display: 0 off, 1 small, 2 large */
+        int s_Corner;        /* 0 TL, 1 TR, 2 BL, 3 BR */
+        int s_PinWatches;    /* first N custom watches */
+        enum SettingItem { SetHud, SetCorner, SetInputs, SetCtrl, SetPos, SetVel, SetHealth, SetFrame, SetWatches, SetCombo, SetReload, SetItems };
 
         constexpr int Slots = 3;
         float s_Slots[Slots][3];
@@ -102,7 +109,7 @@ namespace oot::menu {
         int ItemCount() {
             switch (s_Page) {
                 case Page::Main: return 5;
-                case Page::Settings: return 3;
+                case Page::Settings: return SetItems;
                 case Page::Tas: return 4 + (s_FileCount > 0 ? s_FileCount : 0);
                 case Page::Link: return LinkItems;
                 default: return 0;
@@ -111,6 +118,10 @@ namespace oot::menu {
 
         void SaveSettings() {
             settings::SetInt("hud", s_Hud);
+            settings::SetInt("hud_pins", int(s_Pins));
+            settings::SetInt("hud_controller", s_Ctrl);
+            settings::SetInt("hud_corner", s_Corner);
+            settings::SetInt("hud_watches", s_PinWatches);
             settings::SetInt("combo", s_Combo);
             settings::SetInt("retry", s_RetryMode);
             settings::SetInt("repeat", s_RepeatChoice);
@@ -138,6 +149,11 @@ namespace oot::menu {
         void LoadSettings() {
             settings::Load();
             s_Hud = settings::GetInt("hud", 0);
+            s_Pins = u32(settings::GetInt("hud_pins", int(s_Pins)));
+            s_Ctrl = settings::GetInt("hud_controller", 0) % 3;
+            s_Corner = settings::GetInt("hud_corner", 0) & 3;
+            s_PinWatches = settings::GetInt("hud_watches", 0);
+            if (s_PinWatches < 0 || s_PinWatches > watches::Max) s_PinWatches = 0;
             s_Combo = settings::GetInt("combo", 0);
             if (s_Combo < 0 || s_Combo >= int(sizeof(Combos) / sizeof(Combos[0]))) s_Combo = 0;
             pad::SetComboHold(Combos[s_Combo].hold);
@@ -230,17 +246,25 @@ namespace oot::menu {
                     }
                     break;
                 case Page::Settings:
-                    if (s_Cursor == 0) {
-                        s_Hud = !s_Hud;
-                        SetStatus(s_Hud ? "HUD on" : "HUD off");
-                    } else if (s_Cursor == 1) {
-                        s_Combo = (s_Combo + 1) % int(sizeof(Combos) / sizeof(Combos[0]));
-                        pad::SetComboHold(Combos[s_Combo].hold);
-                        SetStatus("combo changed");
-                    } else {
-                        int n = watches::Reload();
-                        Fmt f; if (n < 0) f.S("watches.txt not found"); else f.S("loaded ").I(n).S(" watches");
-                        SetStatus(f.b);
+                    switch (s_Cursor) {
+                        case SetHud: s_Hud = !s_Hud; break;
+                        case SetCorner: s_Corner = (s_Corner + 1) & 3; break;
+                        case SetInputs: s_Pins ^= PinInputs; break;
+                        case SetCtrl: s_Ctrl = (s_Ctrl + 1) % 3; break;
+                        case SetPos: s_Pins ^= PinPos; break;
+                        case SetVel: s_Pins ^= PinVel; break;
+                        case SetHealth: s_Pins ^= PinHealth; break;
+                        case SetFrame: s_Pins ^= PinFrame; break;
+                        case SetWatches: s_PinWatches = (s_PinWatches + 1) % (watches::Max + 1); break;
+                        case SetCombo:
+                            s_Combo = (s_Combo + 1) % int(sizeof(Combos) / sizeof(Combos[0]));
+                            pad::SetComboHold(Combos[s_Combo].hold);
+                            break;
+                        default: {
+                            int n = watches::Reload();
+                            Fmt f; if (n < 0) f.S("watches.txt not found"); else f.S("loaded ").I(n).S(" watches");
+                            SetStatus(f.b);
+                        }
                     }
                     SaveSettings();
                     break;
@@ -388,15 +412,24 @@ namespace oot::menu {
                     }
                     break;
                 }
-                case Page::Settings:
-                    overlay::Put(1, row++, "Settings", Yellow);
-                    Item(row++, 0, s_Hud ? "Input HUD: ON (shown while the menu is closed)" : "Input HUD: off", s_Hud ? Green : White);
-                    {
-                        Fmt c; c.S("Combo hold: ").S(Combos[s_Combo].name).S("  (A to change)");
-                        Item(row++, 1, c.b);
-                    }
-                    Item(row++, 2, "Reload sd:/oottools/watches.txt");
+                case Page::Settings: {
+                    overlay::Put(1, row++, "Settings  (A toggles, HUD shows when the menu is closed)", Yellow);
+                    static const char* corners[] = {"top left", "top right", "bottom left", "bottom right"};
+                    static const char* ctrl[] = {"off", "small", "large"};
+                    auto onoff = [](bool b) { return b ? "on" : "off"; };
+                    Fmt a; a.S("HUD: ").S(onoff(s_Hud)); Item(row++, SetHud, a.b, s_Hud ? Green : White);
+                    Fmt b; b.S("  corner: ").S(corners[s_Corner]); Item(row++, SetCorner, b.b);
+                    Fmt c; c.S("  pin inputs (text): ").S(onoff(s_Pins & PinInputs)); Item(row++, SetInputs, c.b);
+                    Fmt d; d.S("  pin controller: ").S(ctrl[s_Ctrl]); Item(row++, SetCtrl, d.b);
+                    Fmt e; e.S("  pin position: ").S(onoff(s_Pins & PinPos)); Item(row++, SetPos, e.b);
+                    Fmt f; f.S("  pin velocity + air: ").S(onoff(s_Pins & PinVel)); Item(row++, SetVel, f.b);
+                    Fmt h; h.S("  pin health: ").S(onoff(s_Pins & PinHealth)); Item(row++, SetHealth, h.b);
+                    Fmt i; i.S("  pin frame + TAS frame: ").S(onoff(s_Pins & PinFrame)); Item(row++, SetFrame, i.b);
+                    Fmt w; w.S("  pin custom watches: ").I(s_PinWatches); Item(row++, SetWatches, w.b);
+                    Fmt cb; cb.S("Combo hold: ").S(Combos[s_Combo].name); Item(row++, SetCombo, cb.b);
+                    Item(row++, SetReload, "Reload sd:/oottools/watches.txt");
                     break;
+                }
                 case Page::Watches: {
                     overlay::Put(1, row++, "Watches", Yellow);
                     DrawLink(row);
@@ -423,21 +456,91 @@ namespace oot::menu {
 
     }
 
+    namespace {
+        constexpr u32 Idle = 0xFF505050, Lit = 0xFF40E0FF, Outline = 0xFF909090;
+
+        /* Controller picture in canvas pixels; k = size in halves (2 small, 3 large). */
+        void DrawController(int ox, int oy, int k, const pad::State& e) {
+            auto X = [&](int v) { return ox + v * k / 2; };
+            auto Y = [&](int v) { return oy + v * k / 2; };
+            auto S = [&](int v) { return v * k / 2 > 1 ? v * k / 2 : 1; };
+            auto btn = [&](int x, int y, int w, int h, u64 bit) {
+                overlay::FillRect(X(x), Y(y), S(w), S(h), (e.buttons & bit) ? Lit : Idle);
+            };
+            btn(2, 1, 20, 5, pad::ZL); btn(2, 7, 20, 4, pad::L);
+            btn(128, 1, 20, 5, pad::ZR); btn(128, 7, 20, 4, pad::R);
+            btn(64, 15, 6, 3, pad::Minus); btn(80, 15, 6, 3, pad::Plus);
+            /* sticks */
+            int r = S(10);
+            for (int i = 0; i < 2; i++) {
+                int cx = X(i ? 98 : 24), cy = Y(i ? 38 : 28);
+                s32 sx = i ? e.rx : e.lx, sy = i ? e.ry : e.ly;
+                overlay::Circle(cx, cy, r, Outline, false);
+                u64 click = i ? (1ull << 5) : (1ull << 4);
+                overlay::Circle(cx + sx * (r - 2) / 32767, cy - sy * (r - 2) / 32767, S(3) > 2 ? S(3) : 2, (e.buttons & click) ? Lit : 0xFFFFFFFF, true);
+            }
+            /* D-pad */
+            btn(49, 25, 6, 6, pad::Up); btn(49, 37, 6, 6, pad::Down);
+            btn(43, 31, 6, 6, pad::Left); btn(55, 31, 6, 6, pad::Right);
+            /* face buttons */
+            btn(127, 19, 7, 7, pad::X); btn(127, 33, 7, 7, pad::B);
+            btn(120, 26, 7, 7, pad::Y); btn(134, 26, 7, 7, pad::A);
+        }
+    }
+
     void DrawHud() {
         overlay::Clear();
         auto e = pad::Effective();
-        Fmt a;
-        const char* names[] = {"A", "B", "X", "Y", "LS", "RS", "L", "R", "ZL", "ZR", "+", "-", "<", "^", ">", "v"};
-        for (int i = 0; i < 16; i++) if (e.buttons & (1ull << i)) a.S(names[i]).S(" ");
-        a.S(" L ").I(e.lx / 328).S(",").I(e.ly / 328).S("  f ").I(GetFrame());
-        if (pad::GetTasState() == pad::TasState::Playing) a.S("  TAS ").I(pad::GetTasFrame());
-        if (control::Paused()) { a.S("  PAUSED"); overlay::Highlight(0, 0xF0202080); }
-        overlay::Put(0, 0, a.b, Yellow);
-        auto li = game::ReadLink();
-        if (li.valid) {
-            Fmt b; b.S("pos ").F(li.pos[0], 2).S(" ").F(li.pos[1], 2).S(" ").F(li.pos[2], 2).S("  vy ").F(li.vel[1], 2).S((li.stateBits & 0x40) ? " air" : " gnd");
-            overlay::Put(0, 1, b.b);
+        int ctrlRows = s_Ctrl == 1 ? 3 : s_Ctrl == 2 ? 4 : 0;
+        int ctrlW = s_Ctrl == 1 ? 152 : s_Ctrl == 2 ? 228 : 0;
+        int textCols = ctrlRows ? (overlay::Cols * 8 - ctrlW - 8) / 8 : overlay::Cols;
+        int row = 0;
+        auto line = [&](const char* t, u32 color) {
+            char buf[64];
+            int n = 0;
+            for (; t[n] && n < textCols && n < 63; n++) buf[n] = t[n];
+            buf[n] = 0;
+            overlay::Put(0, row++, buf, color);
+        };
+        if (s_Pins & PinInputs) {
+            Fmt a;
+            const char* names[] = {"A", "B", "X", "Y", "LS", "RS", "L", "R", "ZL", "ZR", "+", "-", "<", "^", ">", "v"};
+            for (int i = 0; i < 16; i++) if (e.buttons & (1ull << i)) a.S(names[i]).S(" ");
+            a.S(" L ").I(e.lx / 328).S(",").I(e.ly / 328);
+            line(a.b, Yellow);
         }
+        if ((s_Pins & PinFrame) || control::Paused()) {
+            Fmt f; f.S("f ").I(GetFrame());
+            if (pad::GetTasState() == pad::TasState::Playing) f.S("  TAS ").I(pad::GetTasFrame()).S("/").I(pad::GetTasLength());
+            if (pad::Recording()) f.S("  REC ").I(pad::RecordFrames());
+            if (control::Paused()) { f.S("  PAUSED"); overlay::Highlight(row, 0xF0202080); }
+            line(f.b, White);
+        }
+        auto li = game::ReadLink();
+        if (li.valid && (s_Pins & PinPos)) {
+            Fmt b; b.S("pos ").F(li.pos[0], 2).S(" ").F(li.pos[1], 2).S(" ").F(li.pos[2], 2);
+            line(b.b, White);
+        }
+        if (li.valid && (s_Pins & PinVel)) {
+            Fmt v; v.S("vel ").F(li.vel[0], 2).S(" ").F(li.vel[1], 2).S(" ").F(li.vel[2], 2).S((li.stateBits & 0x40) ? " air" : " gnd");
+            line(v.b, White);
+        }
+        if (s_Pins & PinHealth) {
+            s32 hp = 0, max = 0;
+            Fmt h; h.S("hp ");
+            if (game::ReadHealth(&hp, &max)) h.I(hp).S("/").I(max); else h.S("?");
+            line(h.b, White);
+        }
+        for (int i = 0; i < s_PinWatches && i < watches::Count(); i++) {
+            char w[64];
+            watches::Format(i, w, sizeof(w));
+            line(w, Gray);
+        }
+        int rows = row > ctrlRows ? row : ctrlRows;
+        if (rows == 0) rows = 1;
+        if (ctrlRows) DrawController(overlay::Cols * 8 - ctrlW - 4, 2, s_Ctrl == 1 ? 2 : 3, e);
+        overlay::SetHudRows(rows);
+        overlay::SetHudCorner(s_Corner);
     }
 
     void Toggle() {

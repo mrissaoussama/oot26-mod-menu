@@ -163,6 +163,12 @@ namespace oot::pad {
         }
     };
 
+    void PollNow() {
+        static State buf[MaxStates];
+        unsigned int id = 0;
+        nn::hid::GetNpadStates(reinterpret_cast<nn::hid::NpadFullKeyState*>(buf), MaxStates, id);
+    }
+
     void InstallHooks() {
         FullKeyHook::InstallAtFuncPtr(static_cast<int (*)(nn::hid::NpadFullKeyState*, int, const unsigned int&)>(nn::hid::GetNpadStates));
     }

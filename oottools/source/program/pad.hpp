@@ -41,6 +41,9 @@ namespace oot::pad {
     bool LayoutConfirmed();
     void CopyLastReal(State* out, int max, int* count);
 
+    /* Reads the controller now (used while the game is paused and not polling). */
+    void PollNow();
+
     /* Latest real input of player 1 (before any override). */
     State LatestReal();
 
