@@ -34,7 +34,7 @@ namespace oot::server {
         u16 s_Port;
         constexpr s32 AF_INET_ = 2, SOCK_STREAM_ = 1, SOL_SOCKET_ = 0xffff;
         constexpr s16 POLLIN_ = 1, POLLERR_ = 8, POLLHUP_ = 0x10, POLLNVAL_ = 0x20;
-        constexpr u64 RxSize = 2 << 20;
+        constexpr u64 RxSize = 512 << 10;
         constexpr u64 TxSize = 0x10100;
         constexpr u32 MaxRead = 0x10000;
 

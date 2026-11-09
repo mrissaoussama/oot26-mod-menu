@@ -58,6 +58,7 @@ namespace oot::game {
         float launchSpeed;    /* m/s, game jump is about 4.2-4.5 */
         float gravityPerFrame; /* m/s lost per frame, measured about 0.93 at 30 fps */
         float steerSpeed;     /* m/s at full stick */
+        bool hover = false;   /* no falling: Link keeps his height in the air (jumps still go up) */
     };
     void AirControl(const AirSettings& s, u64 buttons, u64 prevButtons, s32 lx, s32 ly);
 

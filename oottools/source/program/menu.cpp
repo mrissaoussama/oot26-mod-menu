@@ -69,7 +69,7 @@ namespace oot::menu {
         bool s_SlotUsed[Slots];
 
         /* Link page items. */
-        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkNoVoid, LinkRescan, LinkItems };
+        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHover, LinkNoVoid, LinkRescan, LinkItems };
         Page s_Page = Page::Main;
         int s_Cursor;
         int s_PageCursor[16];
@@ -153,6 +153,7 @@ namespace oot::menu {
             settings::SetInt("moonjump", s_MoonJump);
             settings::SetInt("airjump", s_Air.airJump);
             settings::SetInt("steer", s_Air.steer);
+            settings::SetInt("hover", s_Air.hover);
             settings::SetFloat("air_launch", s_Air.launchSpeed);
             settings::SetFloat("air_gravity", s_Air.gravityPerFrame);
             settings::SetFloat("air_steer_speed", s_Air.steerSpeed);
@@ -198,6 +199,7 @@ namespace oot::menu {
             s_MoonJump = settings::GetInt("moonjump", 0);
             s_Air.airJump = settings::GetInt("airjump", 0);
             s_Air.steer = settings::GetInt("steer", 0);
+            s_Air.hover = settings::GetInt("hover", 0);
             s_Air.launchSpeed = settings::GetFloat("air_launch", 4.5f);
             s_Air.gravityPerFrame = settings::GetFloat("air_gravity", 0.93f);
             s_Air.steerSpeed = settings::GetFloat("air_steer_speed", 4.0f);
@@ -388,6 +390,10 @@ namespace oot::menu {
                         s_Air.steer = !s_Air.steer;
                         SetStatus(s_Air.steer ? "air steering on" : "air steering off");
                         SaveSettings();
+                    } else if (s_Cursor == LinkHover) {
+                        s_Air.hover = !s_Air.hover;
+                        SetStatus(s_Air.hover ? "hover on: Link keeps his height in the air (turn on no void-out too)" : "hover off");
+                        SaveSettings();
                     } else if (s_Cursor == LinkNoVoid) {
                         params::SetNoVoid(!params::NoVoid());
                         SetStatus(params::NoVoid() ? (params::Found() ? "no void-out on" : "no void-out on (finding the player parameters)") : "no void-out off");
@@ -516,6 +522,7 @@ namespace oot::menu {
                     Item(row++, LinkMoon, s_MoonJump ? "Moon jump: ON (hold X)" : "Moon jump: off", s_MoonJump ? Green : White);
                     Item(row++, LinkAirJump, s_Air.airJump ? "Air jump (v2): ON  X in the air" : "Air jump (v2): off", s_Air.airJump ? Green : White);
                     Item(row++, LinkSteer, s_Air.steer ? "Air steering: ON" : "Air steering: off", s_Air.steer ? Green : White);
+                    Item(row++, LinkHover, s_Air.hover ? "Hover (no falling): ON" : "Hover (no falling): off", s_Air.hover ? Green : White);
                     {
                         Fmt nv; nv.S(params::NoVoid() ? "No void-out (fall timer off): ON" : "No void-out (fall timer off): off");
                         if (params::ScanPercent() >= 0) nv.S("  finding ").I(params::ScanPercent()).S("%");
@@ -789,7 +796,9 @@ namespace oot::menu {
     bool IsOpen() { return s_Open; }
 
     void SetAir(bool airJump, bool steer, float launch, float gravity, float steerSpeed) {
+        bool hover = s_Air.hover;
         s_Air = game::AirSettings{airJump, steer, launch, gravity, steerSpeed};
+        s_Air.hover = hover;
     }
 
     void OnFrame() {

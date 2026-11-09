@@ -255,45 +255,76 @@ namespace oot::game {
 
     void AirControl(const AirSettings& s, u64 buttons, u64 prevButtons, s32 lx, s32 ly) {
         static bool s_Arc;
-        static double s_Y[MaxPhys];
-        static float s_Vy;
-        static int s_Frames;
-        if (!s.airJump && !s.steer) { s_Arc = false; return; }
+        static double s_Y0[MaxPhys];
+        static u64 s_T0;
+        static bool s_Hovering;
+        static double s_HoverY[MaxPhys];
+        static float s_PrevY;
+        static u64 s_LastAirTick;
+        if (!s.airJump && !s.steer && !s.hover) { s_Arc = s_Hovering = false; return; }
         LinkInfo li = ReadLink();
-        if (!li.valid) { s_Arc = false; return; }
-        bool inAir = li.stateBits & 0x40;
+        if (!li.valid) { s_Arc = s_Hovering = false; return; }
+        /* Bit 0x40 of the state byte also stays set while standing after some landings, so "in the air"
+           also needs vertical motion (or one of our own arcs / hovers running). */
+        float vy = li.vel[1];
+        float dyFrame = li.pos[1] - s_PrevY;
+        s_PrevY = li.pos[1];
+        bool moving = vy > 0.05f || vy < -0.05f || dyFrame > 0.01f || dyFrame < -0.01f;
+        u64 now = svcGetSystemTick();
+        if ((li.stateBits & 0x40) && moving) s_LastAirTick = now;
+        bool inAir = (li.stateBits & 0x40) && (s_Arc || s_Hovering || now - s_LastAirTick < 19200000ull / 5);
         bool jumpEdge = (buttons & pad::X) && !(prevButtons & pad::X);
         if (s.airJump && inAir && jumpEdge && FindPhysics(false)) {
-            for (int i = 0; i < s_PhysCount; i++) s_Y[i] = reinterpret_cast<const double*>(s_Phys[i])[1];
-            s_Vy = s.launchSpeed;
-            s_Frames = 0;
+            for (int i = 0; i < s_PhysCount; i++) s_Y0[i] = reinterpret_cast<const double*>(s_Phys[i])[1];
+            s_T0 = now;
             s_Arc = true;
+            s_Hovering = false;
             Line l; l << "[oottools] air jump start, records "; l.Dec(s_PhysCount);
+        } else if (s.airJump && jumpEdge && (li.stateBits & 0x40) && !inAir) {
+            Line l; l << "[oottools] air jump ignored: not moving vertically";
         } else if (s.airJump && jumpEdge && inAir) {
-            Line l; l << "[oottools] air jump ignored: " << (inAir ? "no physics records" : "not in the air"); l << " state "; l.Hex(li.stateBits);
+            Line l; l << "[oottools] air jump ignored: no physics records";
         }
+        /* Arc in real time (the present rate varies): y = y0 + v0 t - g t^2 / 2, g from the per-frame value at 30 fps. */
         if (s_Arc) {
-            s_Frames++;
-            /* Hand back to the game when landed or when falling faster than the game would. */
-            if ((!inAir && s_Frames > 2) || s_Vy < -12.0f) {
+            double t = double(now - s_T0) / 19200000.0;
+            double g = double(s.gravityPerFrame) * 30.0;
+            double vNow = s.launchSpeed - g * t;
+            if ((!(li.stateBits & 0x40) && t > 0.1) || vNow < -12.0 || (s.hover && vNow < 0)) {
                 s_Arc = false;
-                Line l; l << "[oottools] air jump end after "; l.Dec(s_Frames) << " frames" << (inAir ? " (falling)" : " (landed)");
+                Line l; l << "[oottools] air jump end after "; l.Dec(u64(t * 1000)) << " ms";
             } else {
-                double dy = s_Vy / 30.0;
-                s_Vy -= s.gravityPerFrame;
+                double dy = s.launchSpeed * t - 0.5 * g * t * t;
                 for (int i = 0; i < s_PhysCount; i++) {
                     if (!mem::Accessible(s_Phys[i], 24, Perm_Rw)) { s_Arc = false; break; }
-                    s_Y[i] += dy;
-                    reinterpret_cast<double*>(s_Phys[i])[1] = s_Y[i];
+                    reinterpret_cast<double*>(s_Phys[i])[1] = s_Y0[i] + dy;
                 }
             }
+        }
+        /* Hover: once Link starts to fall, hold the height he had. */
+        if (s.hover && !s_Arc && (li.stateBits & 0x40)) {
+            if (!s_Hovering && FindPhysics(false) && (vy < -0.05f || dyFrame < -0.01f)) {
+                for (int i = 0; i < s_PhysCount; i++) s_HoverY[i] = reinterpret_cast<const double*>(s_Phys[i])[1];
+                s_Hovering = true;
+            }
+            if (s_Hovering) {
+                for (int i = 0; i < s_PhysCount; i++) {
+                    if (!mem::Accessible(s_Phys[i], 24, Perm_Rw)) { s_Hovering = false; break; }
+                    reinterpret_cast<double*>(s_Phys[i])[1] = s_HoverY[i];
+                }
+            }
+        } else if (!(li.stateBits & 0x40) || !s.hover) {
+            s_Hovering = false;
         }
         if (s.steer && inAir && (lx || ly) && FindPhysics(false)) {
             float r[2], f[2];
             if (CameraAxes(r, f)) {
+                static u64 s_LastSteer;
+                double dt = s_LastSteer && now - s_LastSteer < 19200000ull / 5 ? double(now - s_LastSteer) / 19200000.0 : 1.0 / 30.0;
+                s_LastSteer = now;
                 float sx = lx / 32767.0f, sy = ly / 32767.0f;
-                float dx = (r[0] * sx + f[0] * sy) * s.steerSpeed / 30.0f;
-                float dz = (r[1] * sx + f[1] * sy) * s.steerSpeed / 30.0f;
+                double dx = (r[0] * sx + f[0] * sy) * s.steerSpeed * dt;
+                double dz = (r[1] * sx + f[1] * sy) * s.steerSpeed * dt;
                 for (int i = 0; i < s_PhysCount; i++) {
                     if (!mem::Accessible(s_Phys[i], 24, Perm_Rw)) break;
                     auto p = reinterpret_cast<double*>(s_Phys[i]);

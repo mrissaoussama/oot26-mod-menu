@@ -6,85 +6,79 @@
 namespace oot::params {
 
     namespace {
-        constexpr u32 FallTime = 0x40800000;      /* 4.0 */
-        constexpr u32 JumpHeight = 0x3F333333;    /* 0.7, at +0x18 from InvalidFallTime */
-        constexpr u32 LargeLand = 0x40A00000;     /* 5.0, at +0x24 */
-        constexpr u32 PlayerHeight = 0x3FD70A3D;  /* 1.68, at +0xB4 */
-        constexpr float NoVoidTime = 1.0e6f;
+        /* The block starts with this vtable (found with CE: the only match for 4.0 / 0.7 / 5.0 / 1.68 at
+           +0x31C / +0x334 / +0x340 / +0x3D0 was in the alias region, guest 0x11d842f098). */
+        constexpr u64 VtPlayerGameParam = 0x4b6d1a8;
+        constexpr u64 FallTimeOff = 0x31C;
+        constexpr u32 FallTime = 0x40800000;  /* 4.0 */
+        constexpr u32 NoVoidTime = 0x49742400; /* 1e6 */
         constexpr int MaxFound = 8;
+        struct Range { u64 lo, hi; };
+        constexpr Range Ranges[] = {{0x1000000000, 0x1400000000}, {0x2000000000, 0x2600000000}};
 
         u64 s_Found[MaxFound];
         int s_Count;
         bool s_NoVoid;
         u32 s_Frame;
+        u32 s_RetryAt;
 
         struct Scan {
             bool active;
-            u64 addr, end, regionEnd;
-            bool regionOk;
-            u64 done, total;
+            int range;
+            u64 addr, regionEnd;
             u64 found[MaxFound];
             int n;
         } s_Scan;
 
-        bool Matches(u64 a) {
-            if (!mem::Accessible(a, 0xB8, Perm_Rw)) return false;
-            auto u = [&](u64 off) { return *reinterpret_cast<const u32*>(a + off); };
-            u32 ft = u(0);
-            return (ft == FallTime || ft == 0x49742400 /* 1e6 */) && u(0x18) == JumpHeight && u(0x24) == LargeLand && u(0xB4) == PlayerHeight;
+        bool Valid(u64 a) {
+            u64 vt = 0;
+            return mem::Read(a, vt) && vt == mem::MainBase() + VtPlayerGameParam && mem::Accessible(a + FallTimeOff, 4, Perm_Rw);
         }
 
         void Apply() {
-            u32 v = s_NoVoid ? 0x49742400 : FallTime;
-            for (int i = 0; i < s_Count; i++) *reinterpret_cast<u32*>(s_Found[i]) = v;
+            for (int i = 0; i < s_Count; i++) {
+                u32* p = reinterpret_cast<u32*>(s_Found[i] + FallTimeOff);
+                if (s_NoVoid) { if (*p != NoVoidTime) *p = NoVoidTime; }
+                else if (*p == NoVoidTime) *p = FallTime;
+            }
         }
 
         void StartScan() {
-            auto& heap = exl::util::mem_layout::s_Heap;
             s_Scan = {};
             s_Scan.active = true;
-            s_Scan.addr = heap.m_Start;
-            s_Scan.end = heap.GetEnd();
-            for (u64 a = s_Scan.addr; a < s_Scan.end;) {
-                MemoryInfo info{};
-                u32 page = 0;
-                if (R_FAILED(svcQueryMemory(&info, &page, a)) || info.addr + info.size <= a) break;
-                if (info.type != 0 && (info.perm & Perm_Rw) == Perm_Rw) s_Scan.total += info.addr + info.size - a;
-                a = info.addr + info.size;
-            }
+            s_Scan.addr = Ranges[0].lo;
             Line l; l << "[oottools] player param scan started";
         }
 
         void Step(u64 budget) {
-            while (budget && s_Scan.addr < s_Scan.end) {
+            const u64 vt = mem::MainBase() + VtPlayerGameParam;
+            while (budget && s_Scan.range < 2) {
+                const Range& R = Ranges[s_Scan.range];
+                if (s_Scan.addr >= R.hi) {
+                    if (++s_Scan.range < 2) { s_Scan.addr = Ranges[s_Scan.range].lo; s_Scan.regionEnd = 0; }
+                    continue;
+                }
                 if (s_Scan.addr >= s_Scan.regionEnd) {
                     MemoryInfo info{};
                     u32 page = 0;
-                    if (R_FAILED(svcQueryMemory(&info, &page, s_Scan.addr)) || info.addr + info.size <= s_Scan.addr) { s_Scan.addr = s_Scan.end; break; }
-                    s_Scan.regionEnd = info.addr + info.size;
-                    s_Scan.regionOk = info.type != 0 && (info.perm & Perm_Rw) == Perm_Rw;
-                    if (!s_Scan.regionOk) { s_Scan.addr = s_Scan.regionEnd; continue; }
+                    if (R_FAILED(svcQueryMemory(&info, &page, s_Scan.addr)) || info.addr + info.size <= s_Scan.addr) { s_Scan.addr = R.hi; continue; }
+                    s_Scan.regionEnd = info.addr + info.size < R.hi ? info.addr + info.size : R.hi;
+                    if (info.type == 0 || (info.perm & Perm_Rw) != Perm_Rw) { s_Scan.addr = s_Scan.regionEnd; continue; }
                 }
-                u64 limit = s_Scan.regionEnd >= 0xB8 ? s_Scan.regionEnd - 0xB8 : s_Scan.addr;
-                u64 a = (s_Scan.addr + 3) & ~3ull;
-                u64 stop = limit < a + budget ? limit : a + budget;
-                for (; a < stop; a += 4) {
-                    if (*reinterpret_cast<const u32*>(a + 0x18) != JumpHeight) continue;
-                    u32 v = *reinterpret_cast<const u32*>(a);
-                    if ((v == FallTime || v == 0x49742400) && *reinterpret_cast<const u32*>(a + 0xB4) == PlayerHeight &&
-                        *reinterpret_cast<const u32*>(a + 0x24) == LargeLand && s_Scan.n < MaxFound)
-                        s_Scan.found[s_Scan.n++] = a;
-                }
-                u64 done = a > s_Scan.addr ? a - s_Scan.addr : 0;
+                u64 a = (s_Scan.addr + 7) & ~7ull;
+                u64 stop = s_Scan.regionEnd < a + budget ? s_Scan.regionEnd : a + budget;
+                for (; a + 8 <= stop; a += 8)
+                    if (*reinterpret_cast<const u64*>(a) == vt && s_Scan.n < MaxFound && Valid(a)) s_Scan.found[s_Scan.n++] = a;
+                u64 done = a > s_Scan.addr ? a - s_Scan.addr : 8;
                 budget = budget > done ? budget - done : 0;
-                s_Scan.done += done;
-                s_Scan.addr = a >= limit ? s_Scan.regionEnd : a;
+                s_Scan.addr = a + 8 > s_Scan.regionEnd ? s_Scan.regionEnd : a;
             }
-            if (s_Scan.addr >= s_Scan.end) {
+            if (s_Scan.range >= 2) {
                 s_Scan.active = false;
                 memcpy(s_Found, s_Scan.found, sizeof(s_Found));
                 s_Count = s_Scan.n;
                 Apply();
+                if (!s_Count) s_RetryAt = s_Frame + 900;
                 Line l; l << "[oottools] player params found: "; l.Dec(s_Count);
             }
         }
@@ -98,18 +92,23 @@ namespace oot::params {
 
     bool NoVoid() { return s_NoVoid; }
     int Found() { return s_Count; }
-    int ScanPercent() { return s_Scan.active ? (s_Scan.total ? int(s_Scan.done * 100 / s_Scan.total) : 0) : -1; }
+    int ScanPercent() {
+        if (!s_Scan.active) return -1;
+        const Range& R = Ranges[s_Scan.range < 2 ? s_Scan.range : 1];
+        u64 part = s_Scan.addr > R.lo ? (s_Scan.addr - R.lo) * 50 / (R.hi - R.lo) : 0;
+        return int(s_Scan.range * 50 + part);
+    }
 
     void OnFrame() {
-        if (s_Scan.active) Step(32ull << 20);
-        if (!s_NoVoid || s_Scan.active) return;
-        if ((s_Frame++ % 60) != 0) return;
-        /* Blocks are reloaded with Link (age change, map change): re-check, rescan when gone. */
+        s_Frame++;
+        if (s_Scan.active) { Step(64ull << 20); return; }
+        if (!s_NoVoid || (s_Frame % 60) != 0) return;
+        /* Blocks are reloaded with Link (age or map change): re-check, rescan when gone. */
         int ok = 0;
-        for (int i = 0; i < s_Count; i++) if (Matches(s_Found[i])) s_Found[ok++] = s_Found[i];
+        for (int i = 0; i < s_Count; i++) if (Valid(s_Found[i])) s_Found[ok++] = s_Found[i];
         s_Count = ok;
-        if (!ok) StartScan();
-        else Apply();
+        if (ok) Apply();
+        else if (s64(s_Frame - s_RetryAt) >= 0) StartScan();
     }
 
 }

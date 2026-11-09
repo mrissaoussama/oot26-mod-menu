@@ -56,10 +56,12 @@ namespace oot::pad {
         u32 s_RecFrame;
         std::atomic<bool> s_Recording{false};
         std::atomic<bool> s_RecPaused{false};
-        constexpr u64 RecTextSize = 2 << 20;
-        char s_RecText[RecTextSize];
+        /* One buffer for script files read from the SD card and for the text of a finished recording
+           (a recording is written out before anything else is loaded). */
         constexpr u64 FileBufSize = 2 << 20;
         char s_FileBuf[FileBufSize];
+        constexpr u64 RecTextSize = FileBufSize;
+        char* const s_RecText = s_FileBuf;
 
         struct KeyName { const char* name; u32 bit; };
         constexpr KeyName Keys[] = {
