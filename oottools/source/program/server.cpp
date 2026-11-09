@@ -360,6 +360,13 @@ namespace oot::server {
                         return Reply(Ok);
                     }
                     if (p[0] == 1) { voidmap::Stop(); return Reply(Ok); }
+                    if (p[0] == 6 && size == 49) {
+                        /* plane: f32 origin[3], u[3], v[3], u32 nu, nv, raysPerFrame */
+                        float f[9];
+                        memcpy(f, p + 1, 36);
+                        voidmap::StartPlane(f, f + 3, f + 6, Get<u32>(p + 37), Get<u32>(p + 41), Get<u32>(p + 45));
+                        return Reply(Ok);
+                    }
                     if (p[0] == 4 && size >= 13 && (size - 13) % 12 == 0) {
                         /* ground test: u32 first, u32 raysPerFrame, u32 pad, then f32 xyz points */
                         u32 n = (size - 13) / 12;

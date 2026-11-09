@@ -198,6 +198,10 @@ class Game:
         """Runs the game's 64-ray void probe at grid points around center (plane y = center[1])."""
         self.call('void_map', struct.pack('<B5fI', 0, center[0], center[1], center[2], half, step, rays_per_frame))
 
+    def void_map_plane(self, origin, u, v, nu, nv, rays_per_frame=384):
+        """Probe at origin + i*u + j*v (i < nu, j < nv, nu*nv <= 4096), e.g. a vertical slice; fetch with void_map_fetch."""
+        self.call('void_map', struct.pack('<B9f3I', 6, *origin, *u, *v, nu, nv, rays_per_frame))
+
     def void_map_stop(self):
         self.call('void_map', b'')
 

@@ -25,7 +25,8 @@ namespace oot::voidmap {
         float s_Dir[Rays][3];
         bool s_DirReady;
 
-        struct Request { float center[3]; float half, step; u32 rays; };
+        /* Points origin + i * u + j * v (i < nu, j < nv); center/half/step describe a horizontal grid when there is one. */
+        struct Request { float center[3]; float half, step; u32 rays; float origin[3], u[3], v[3]; u32 nu, nv; };
         Request s_Pending;
         std::atomic<u32> s_Req{0};  /* 1 start, 2 stop */
 
@@ -111,6 +112,25 @@ namespace oot::voidmap {
         r.half = half < 0 ? 0 : half;
         r.step = step < 0.25f ? 0.25f : step;
         r.rays = raysPerFrame ? raysPerFrame : 128;
+        u32 side = u32(r.half * 2 / r.step) + 1;
+        if (side > MaxSide) side = MaxSide;
+        r.nu = r.nv = side;
+        r.origin[0] = r.center[0] - r.step * float(side - 1) / 2;
+        r.origin[1] = r.center[1];
+        r.origin[2] = r.center[2] - r.step * float(side - 1) / 2;
+        r.u[0] = r.step; r.v[2] = r.step;
+        s_Pending = r;
+        s_Req.store(1);
+    }
+
+    void StartPlane(const float origin[3], const float u[3], const float v[3], u32 nu, u32 nv, u32 raysPerFrame) {
+        Request r{};
+        for (int i = 0; i < 3; i++) { r.origin[i] = origin[i]; r.u[i] = u[i]; r.v[i] = v[i]; r.center[i] = origin[i]; }
+        r.nu = nu ? nu : 1;
+        r.nv = nv ? nv : 1;
+        if (r.nu > MaxSamples) r.nu = MaxSamples;
+        if (r.nu * r.nv > MaxSamples) r.nv = MaxSamples / r.nu;
+        r.rays = raysPerFrame ? raysPerFrame : 128;
         s_Pending = r;
         s_Req.store(1);
     }
@@ -137,9 +157,8 @@ namespace oot::voidmap {
             else {
                 if (!s_DirReady) MakeDirs();
                 s_Grid = s_Pending;
-                u32 side = u32(s_Grid.half * 2 / s_Grid.step) + 1;
-                s_Side = side > MaxSide ? MaxSide : side;
-                s_Total = s_Side * s_Side;
+                s_Side = s_Grid.nu;
+                s_Total = s_Grid.nu * s_Grid.nv;
                 s_Done.store(0);
                 s_VoxelCount.store(0);
                 memset(s_Table, 0, sizeof(s_Table));
@@ -160,10 +179,9 @@ namespace oot::voidmap {
             s_DownDone.store(done);
         }
         if (s_Status != Status::Running) return;
-        const float x0 = s_Grid.center[0] - s_Grid.step * float(s_Side - 1) / 2;
-        const float z0 = s_Grid.center[2] - s_Grid.step * float(s_Side - 1) / 2;
         for (u32 budget = s_Grid.rays; budget && s_Sample < s_Total; budget--) {
-            float p[3] = {x0 + float(s_Sample % s_Side) * s_Grid.step, s_Grid.center[1], z0 + float(s_Sample / s_Side) * s_Grid.step};
+            float fi = float(s_Sample % s_Side), fj = float(s_Sample / s_Side), p[3];
+            for (int k = 0; k < 3; k++) p[k] = s_Grid.origin[k] + fi * s_Grid.u[k] + fj * s_Grid.v[k];
             float h[3];
             if (Cast(p, s_Dir[s_Ray], h)) {
                 AddVoxel(h, s_Dir[s_Ray]);

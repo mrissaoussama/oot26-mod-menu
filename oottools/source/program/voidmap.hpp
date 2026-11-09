@@ -21,6 +21,8 @@ namespace oot::voidmap {
     /* Grid of points spaced `step` apart on the plane y = center[1], within `half` of the center on x and z.
        Thread safe: the scan starts on the next game frame. */
     void Start(const float center[3], float half, float step, u32 raysPerFrame);
+    /* Any plane: points origin + i * u + j * v for i < nu, j < nv (at most MaxSamples), e.g. a vertical slice. */
+    void StartPlane(const float origin[3], const float u[3], const float v[3], u32 nu, u32 nv, u32 raysPerFrame);
     void Stop();
     /* Once per game frame (menu::GameTick). */
     void Tick();
