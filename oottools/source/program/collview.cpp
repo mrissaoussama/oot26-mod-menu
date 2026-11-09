@@ -246,6 +246,10 @@ namespace oot::collview {
         overlay::SetWireThickness(s_Thick);
         SetPalette();
         terrain::SetPalette();
+        overlay::SetWireColor(terrain::ProbeGreen, 0xFF40FF40);
+        overlay::SetWireColor(terrain::ProbeYellow, 0xFF00E0FF);
+        overlay::SetWireColor(terrain::ProbeRed, 0xFF2020FF);
+        overlay::SetWireColor(terrain::ProbeGrey, 0xFF808080);
         if (live) DrawLiveGrid(P);
         if (!s_Enabled) return;
         float center[3];
@@ -256,7 +260,8 @@ namespace oot::collview {
         }
         s_Proj = &P;
         terrain::Update(s_Map, center);
-        if (s_FillRange > 0) terrain::Fill(center, s_FillRange, FillTri);
+        float fillRange = s_FillRange > 0 ? s_FillRange : terrain::ProbeView() ? 20.0f : 0.0f;
+        if (fillRange > 0) terrain::Fill(center, fillRange, FillTri);
         s_Drawn += terrain::Draw(center, [](const float a[3], const float b[3], int color) { DrawEdge(*s_Proj, a, b, color); });
         if (li.valid && (s_FloorFrame++ % 6) == 0) {
             s_Floor = terrain::Under(li.pos);

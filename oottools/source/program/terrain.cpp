@@ -37,6 +37,14 @@ namespace oot::terrain {
         u32 s_TriCount;
         int s_CenterX = 1 << 30, s_CenterZ = 1 << 30, s_LoadedRadius;
 
+        /* Probe status per loaded triangle; kept for cells that stay loaded across a reload. */
+        u8 s_Probe[MaxTris];
+        u8 s_ProbeOld[MaxTris];
+        Cell s_CellsOld[MaxCells];
+        int s_CellCountOld;
+        bool s_ProbeView;
+        u32 s_ProbeCursor, s_ProbeTested, s_ProbeSeen, s_PassTested, s_PassSeen;
+
         u32 s_Mask = (1u << Floors) | (1u << Void) | (1u << NoRespawn) | (1u << Lava) | (1u << Water) | (1u << Slip) | (1u << Climb);
         float s_Range = 12.0f;
 
@@ -153,6 +161,10 @@ namespace oot::terrain {
         }
 
         void LoadCells(int cx, int cz, int radius) {
+            memcpy(s_ProbeOld, s_Probe, s_TriCount);
+            memcpy(s_CellsOld, s_Cells, sizeof(Cell) * s_CellCount);
+            s_CellCountOld = s_CellCount;
+            s_ProbeCursor = 0;
             s_CellCount = 0;
             s_TriCount = 0;
             s_WEdgeCount = 0;
@@ -173,6 +185,10 @@ namespace oot::terrain {
                         cell = Cell{ix, iz, s_TriCount, e.count, s_Header.originX + ix * s_Header.cell, baseY,
                                     s_Header.originZ + iz * s_Header.cell, s_WEdgeCount, 0};
                         s_TriCount += e.count;
+                        memset(s_Probe + cell.start, 0, cell.count);
+                        for (int o = 0; o < s_CellCountOld; o++)
+                            if (s_CellsOld[o].ix == ix && s_CellsOld[o].iz == iz && s_CellsOld[o].count == cell.count)
+                                memcpy(s_Probe + cell.start, s_ProbeOld + s_CellsOld[o].start, cell.count);
                         for (u32 i = cell.start; i < cell.start + cell.count; i++) {
                             const Tri& t = s_Tris[i];
                             if (!t.edges) continue;
@@ -259,17 +275,57 @@ namespace oot::terrain {
                 const Tri& t = s_Tris[i];
                 int color;
                 int cat = Classify(t, &color);
-                if (!(s_Mask & (1u << cat))) continue;
+                if (!s_ProbeView && !(s_Mask & (1u << cat))) continue;
                 float v[9];
                 for (int k = 0; k < 3; k++) Vertex(cell, t, k, v + k * 3);
                 float mx = (v[0] + v[3] + v[6]) / 3 - center[0], my = (v[1] + v[4] + v[7]) / 3 - center[1], mz = (v[2] + v[5] + v[8]) / 3 - center[2];
                 if (mx * mx + my * my + mz * mz > r2) continue;
-                fn(v, PaletteBase + color);
+                if (s_ProbeView) {
+                    u8 st = s_Probe[i];
+                    fn(v, st == ProbeSeen ? ProbeGreen : st == ProbeNear ? ProbeYellow : st == ProbeUnseen ? ProbeRed : ProbeGrey);
+                } else fn(v, PaletteBase + color);
                 n++;
             }
         }
         return n;
     }
+
+    void SetProbeView(bool on) { s_ProbeView = on; }
+    bool ProbeView() { return s_ProbeView; }
+
+    bool NextUntested(const float center[3], float range, int steps, u32* index, float v[9]) {
+        if (s_State != 1 || !s_TriCount) return false;
+        float r2 = range * range;
+        for (int n = 0; n < steps; n++) {
+            if (s_ProbeCursor >= s_TriCount) {
+                s_ProbeCursor = 0;
+                s_PassTested = s_ProbeTested; s_PassSeen = s_ProbeSeen;
+                s_ProbeTested = s_ProbeSeen = 0;
+            }
+            u32 i = s_ProbeCursor++;
+            const Cell* cell = nullptr;
+            for (int c = 0; c < s_CellCount; c++)
+                if (i >= s_Cells[c].start && i < s_Cells[c].start + s_Cells[c].count) { cell = &s_Cells[c]; break; }
+            if (!cell) continue;
+            float w[9];
+            for (int k = 0; k < 3; k++) Vertex(*cell, s_Tris[i], k, w + k * 3);
+            float mx = (w[0] + w[3] + w[6]) / 3 - center[0], my = (w[1] + w[4] + w[7]) / 3 - center[1], mz = (w[2] + w[5] + w[8]) / 3 - center[2];
+            if (mx * mx + my * my + mz * mz > r2) continue;
+            if (s_Probe[i] != ProbeUntested) {
+                s_ProbeTested++;
+                if (s_Probe[i] == ProbeSeen) s_ProbeSeen++;
+                continue;
+            }
+            *index = i;
+            memcpy(v, w, sizeof(w));
+            return true;
+        }
+        return false;
+    }
+
+    void SetProbe(u32 index, ProbeStatus st) { if (index < s_TriCount) s_Probe[index] = st; }
+
+    void ProbeCounts(u32* tested, u32* seen) { *tested = s_PassTested; *seen = s_PassSeen; }
 
     Floor Under(const float pos[3]) {
         Floor best{};

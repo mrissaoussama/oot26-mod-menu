@@ -39,6 +39,20 @@ namespace oot::terrain {
     /* "Grass (Moss) [Slip, Abyss]" */
     void Describe(const Floor& f, char* out, int size);
 
+    /* Void probe view: each loaded triangle gets a status from the probe's own ray cast in along its normal
+       (voidmap.cpp). Fill then colours surfaces by it instead of by type: green the probe sees a cube at the
+       surface (the void point follows Link there), yellow a cube 1 to 2.5 away, red not seen, grey not tested. */
+    enum ProbeStatus : u8 { ProbeUntested, ProbeSeen, ProbeNear, ProbeUnseen };
+    constexpr int ProbeGreen = 41, ProbeYellow = 42, ProbeRed = 43, ProbeGrey = 45;
+    void SetProbeView(bool on);
+    bool ProbeView();
+    /* Next untested triangle within range of center (walks the loaded triangles, at most `steps` per call):
+       its index and corners, or false when there is none this call. */
+    bool NextUntested(const float center[3], float range, int steps, u32* index, float v[9]);
+    void SetProbe(u32 index, ProbeStatus st);
+    /* Tested / in range counts of the last full pass. */
+    void ProbeCounts(u32* tested, u32* seen);
+
     /* Triangles loaded, or -1 when the map has no terrain file. */
     int Loaded();
 

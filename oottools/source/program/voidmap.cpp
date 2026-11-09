@@ -2,6 +2,8 @@
 #include "log.hpp"
 #include "mem.hpp"
 #include "game.hpp"
+#include "terrain.hpp"
+#include "collview.hpp"
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -136,6 +138,43 @@ namespace oot::voidmap {
             s_LiveSample = -1;
         }
 
+        /* Surface test for the probe view: the probe's ray cast in along the triangle's normal from 1.5 out, from
+           both sides; the cube face nearest the surface decides. */
+        constexpr int SurfacePerFrame = 96;
+
+        float SurfaceGap(const float c[3], const float n[3]) {
+            float best = 1e9f;
+            for (int side = 0; side < 2; side++) {
+                float s = side ? -1.0f : 1.0f;
+                float o[3] = {c[0] + n[0] * 1.5f * s, c[1] + n[1] * 1.5f * s, c[2] + n[2] * 1.5f * s};
+                float d[3] = {-n[0] * s, -n[1] * s, -n[2] * s}, h[3];
+                if (!Cast(o, d, h, 4.0f)) continue;
+                float dx = h[0] - o[0], dy = h[1] - o[1], dz = h[2] - o[2];
+                float gap = fabsf(sqrtf(dx * dx + dy * dy + dz * dz) - 1.5f);
+                if (gap < best) best = gap;
+            }
+            return best;
+        }
+
+        void SurfaceTick() {
+            auto li = game::ReadLink();
+            if (!li.valid) return;
+            float range = collview::FillRange() > 0 ? collview::FillRange() : 20.0f;
+            for (int k = 0; k < SurfacePerFrame; k++) {
+                u32 idx;
+                float v[9];
+                if (!terrain::NextUntested(li.pos, range, 4000, &idx, v)) return;
+                float a[3] = {v[3] - v[0], v[4] - v[1], v[5] - v[2]}, b[3] = {v[6] - v[0], v[7] - v[1], v[8] - v[2]};
+                float n[3] = {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+                float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                if (len < 1e-6f) { terrain::SetProbe(idx, terrain::ProbeUnseen); continue; }
+                for (int i = 0; i < 3; i++) n[i] /= len;
+                float c[3] = {(v[0] + v[3] + v[6]) / 3, (v[1] + v[4] + v[7]) / 3, (v[2] + v[5] + v[8]) / 3};
+                float gap = SurfaceGap(c, n);
+                terrain::SetProbe(idx, gap <= 1.1f ? terrain::ProbeSeen : gap <= 2.5f ? terrain::ProbeNear : terrain::ProbeUnseen);
+            }
+        }
+
         void BeginSample() {
             s_Ray = 0;
             s_Best3 = 3.4e38f;
@@ -224,6 +263,7 @@ namespace oot::voidmap {
             s_DownDone.store(done);
         }
         if (s_Status != Status::Running) {
+            if (terrain::ProbeView()) SurfaceTick();
             if (s_LiveOn) { if (!s_DirReady) MakeDirs(); LiveTick(); }
             return;
         }

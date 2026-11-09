@@ -55,7 +55,7 @@ namespace oot::menu {
 
         /* Collision view page. */
         enum ViewItem { ViewOn, ViewRange, ViewWidth, ViewFloor, ViewZonesItem, ViewSurfacesItem, ViewPieces, ViewItems };
-        enum SurfItem { SurfRange, SurfFill, SurfStride, SurfCat0, SurfItems = SurfCat0 + terrain::CatCount };
+        enum SurfItem { SurfRange, SurfFill, SurfStride, SurfProbe, SurfCat0, SurfItems = SurfCat0 + terrain::CatCount };
         constexpr int FillRanges[] = {0, 3, 6, 10, 15};
         constexpr int Ranges[] = {20, 40, 80, 150};
         constexpr int TerrainRanges[] = {6, 12, 20, 30};
@@ -339,6 +339,9 @@ namespace oot::menu {
                         collview::SetFillRange(float(FillRanges[i % n]));
                     } else if (s_Cursor == SurfStride) {
                         collview::SetFillStride(collview::FillStride() >= 12 ? 3 : collview::FillStride() + 3);
+                    } else if (s_Cursor == SurfProbe) {
+                        terrain::SetProbeView(!terrain::ProbeView());
+                        SetStatus(terrain::ProbeView() ? "probe view: green = void point follows Link there, red = invisible to it (needs View on)" : "probe view off");
                     } else terrain::SetMask(terrain::Mask() ^ (1u << (s_Cursor - SurfCat0)));
                     SaveSettings();
                     break;
@@ -651,6 +654,12 @@ namespace oot::menu {
                     if (collview::FillRange() > 0) fr.I(int(collview::FillRange())).S(" units"); else fr.S("off");
                     Item(row++, SurfFill, fr.b);
                     Fmt fs; fs.S("Fill density: every ").I(collview::FillStride()).S(" px (lower = more solid)"); Item(row++, SurfStride, fs.b);
+                    {
+                        Fmt pv; pv.S("Colour by void probe: ").S(terrain::ProbeView() ? "ON" : "off");
+                        if (terrain::ProbeView()) { u32 t, s; terrain::ProbeCounts(&t, &s); pv.S("  seen ").I(s32(s)).S("/").I(s32(t)); }
+                        Item(row++, SurfProbe, pv.b, terrain::ProbeView() ? Green : White);
+                        if (terrain::ProbeView()) overlay::Put(2, row++, "green: point follows Link  yellow: 1-2.5 off  red: unseen  grey: testing", Gray);
+                    }
                     static constexpr u32 CatColors[terrain::CatCount] = {
                         0xFF3CA06E, 0xFFC8008C, 0xFFC8DC28, 0xFF006EFF, 0xFFE6783C, 0xFFFFEBBE, 0xFF3CFF3C, 0xFF50E6FF, 0xFF909090,
                     };
