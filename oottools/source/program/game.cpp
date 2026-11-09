@@ -148,7 +148,17 @@ namespace oot::game {
             s_Scan.addr = a;
             if (a >= s_Scan.regionEnd - 24) s_Scan.addr = s_Scan.regionEnd;
         }
-        if (s_Scan.narrow && s_Scan.addr >= s_Scan.end && s_Scan.n == 0) {
+        /* The usual range sometimes only holds the copies at +0.55: keep going through the whole heap until
+           a record about 0.585 above Link (the one that moves him) is found. */
+        bool haveMover = false;
+        if (s_Scan.narrow && s_Scan.addr >= s_Scan.end) {
+            LinkInfo li = ReadLink();
+            for (int i = 0; i < s_Scan.n && li.valid; i++) {
+                double off = reinterpret_cast<const double*>(s_Scan.found[i])[1] - li.pos[1];
+                if (off > 0.575 && off < 0.595) haveMover = true;
+            }
+        }
+        if (s_Scan.narrow && s_Scan.addr >= s_Scan.end && !haveMover) {
             /* nothing in the usual range: scan the whole heap */
             auto& heap = exl::util::mem_layout::s_Heap;
             s_Scan.narrow = false;
