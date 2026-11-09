@@ -35,6 +35,7 @@ namespace oot::game {
     void PhysicsScanStep(u64 budget);
     /* -1 when no scan is running. */
     int PhysicsScanPercent();
+    void StopPhysicsScan();
     u64 PhysicsRecord(int i);
 
     /* Moves Link (all physics records, then a 2-frame stick nudge so the physics wakes up). */

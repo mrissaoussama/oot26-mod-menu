@@ -50,7 +50,8 @@ namespace oot::pad {
     /* Input the game sees this frame: the TAS line while playing, otherwise the real input. */
     State Effective();
 
-    /* Buttons held for the tool combos (menu = hold+Down, pause = hold+Up, step = hold+Right). */
+    /* Buttons held for the tool combos (menu = hold+Down, pause = hold+Up, step = hold+Right).
+       While the stick click (LS) is the hold, the game sees no input at all while it is held. */
     void SetComboHold(u64 mask);
     u64 ComboHold();
 
@@ -75,7 +76,7 @@ namespace oot::pad {
 
     /* Button bits (nn::hid::NpadButton). */
     enum Button : u64 {
-        A = 1 << 0, B = 1 << 1, X = 1 << 2, Y = 1 << 3, L = 1 << 6, R = 1 << 7, ZL = 1 << 8, ZR = 1 << 9,
+        A = 1 << 0, B = 1 << 1, X = 1 << 2, Y = 1 << 3, LS = 1 << 4, RS = 1 << 5, L = 1 << 6, R = 1 << 7, ZL = 1 << 8, ZR = 1 << 9,
         Plus = 1 << 10, Minus = 1 << 11, Left = 1 << 12, Up = 1 << 13, Right = 1 << 14, Down = 1 << 15,
     };
 

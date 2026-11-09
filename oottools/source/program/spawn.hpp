@@ -1,0 +1,22 @@
+#pragma once
+
+#include "lib.hpp"
+
+/* Actor creation through the game's own ActorMgr request (main+0x372a70, manager *(main+0x4e91888)), the call
+   used by the ExecuteGenericRequestCreateActor AINB node and by item drops. The actor pack is loaded by name,
+   so actors that are not in the current map work too. Requests are queued and sent from the game's update
+   (camera hook), never from the present thread. */
+namespace oot::spawn {
+
+    /* Queues a spawn. Returns false if the queue is full or the name is empty. */
+    bool Request(const char* name, const float pos[3]);
+    /* Spawn point dist units in front of Link (camera forward on the ground plane), at his height + up. */
+    bool InFrontOfLink(float dist, float up, float out[3]);
+
+    /* Called from the game's update thread once per frame. */
+    void Service();
+
+    /* Last result for the menu ("spawned X", "failed: status N"). */
+    const char* Status();
+
+}

@@ -4,6 +4,7 @@
 #include "gamedata.hpp"
 #include "game.hpp"
 #include "sdfs.hpp"
+#include "terrain.hpp"
 #include "log.hpp"
 #include <cstring>
 
@@ -37,6 +38,9 @@ namespace oot::collview {
         u32 s_Mask = (1u << Player) | (1u << Object) | (1u << Void) | (1u << NoRespawn) | (1u << Loading) | (1u << Climb) | (1u << Push);
         float s_Range = 40.0f;
         int s_Thick = 2;
+        bool s_FloorHighlight = true;
+        char s_FloorText[96];
+        u32 s_FloorFrame;
 
         constexpr u32 Bright[KindCount] = {
             0xFFFFE000, 0xFFFF40A0, 0xFFC0C0C0, 0xFF2020FF, 0xFF0080FF, 0xFF00FFFF,
@@ -98,6 +102,9 @@ namespace oot::collview {
             }
         };
 
+        const Proj* s_Proj;
+        terrain::Floor s_Floor;
+
         void DrawEdge(const Proj& P, const float a[3], const float b[3], int color) {
             constexpr float Near = 0.1f;
             float va[3], vb[3];
@@ -130,6 +137,9 @@ namespace oot::collview {
     void SetThickness(int px) { s_Thick = px < 1 ? 1 : px > 4 ? 4 : px; }
     int Thickness() { return s_Thick; }
     const char* Map() { return s_Map; }
+    void SetFloorHighlight(bool on) { s_FloorHighlight = on; }
+    bool FloorHighlight() { return s_FloorHighlight; }
+    const char* FloorText() { return s_FloorText[0] ? s_FloorText : "?"; }
     int Loaded() { return s_MapCount == -1 ? -1 : s_EdgeCount; }
     int Drawn() { return s_Drawn; }
 
@@ -147,7 +157,6 @@ namespace oot::collview {
             if (gamedata::GetString(gamedata::StrMap, m, sizeof(m))) Copy(s_Map, m, sizeof(s_Map));
         }
         if (s_Map[0] && strncmp(s_Map, s_LoadedMap, sizeof(s_Map)) != 0) LoadMap();
-        if (s_EdgeCount <= 0) return;
         freecam::View v;
         if (!freecam::ReadView(&v)) return;
         Proj P;
@@ -160,12 +169,25 @@ namespace oot::collview {
         P.H = overlay::ScreenHeight() ? float(overlay::ScreenHeight()) : 1440.0f;
         overlay::SetWireThickness(s_Thick);
         SetPalette();
+        terrain::SetPalette();
         float center[3];
+        auto li = game::ReadLink();
         if (!freecam::Eye(center)) {
-            auto li = game::ReadLink();
             if (!li.valid) return;
             memcpy(center, li.pos, sizeof(center));
         }
+        s_Proj = &P;
+        terrain::Update(s_Map, center);
+        s_Drawn += terrain::Draw(center, [](const float a[3], const float b[3], int color) { DrawEdge(*s_Proj, a, b, color); });
+        if (li.valid && (s_FloorFrame++ % 6) == 0) {
+            s_Floor = terrain::Under(li.pos);
+            terrain::Describe(s_Floor, s_FloorText, sizeof(s_FloorText));
+        }
+        if (s_FloorHighlight && s_Floor.valid) {
+            const float* t = s_Floor.tri;
+            for (int k = 0; k < 3; k++) DrawEdge(P, t + k * 3, t + ((k + 1) % 3) * 3, terrain::PaletteBase + terrain::PaletteSize - 1);
+        }
+        if (s_EdgeCount <= 0) return;
         float r2 = s_Range * s_Range, half2 = r2 * 0.25f;
         for (int i = 0; i < s_EdgeCount; i++) {
             const Edge& e = s_Edges[i];

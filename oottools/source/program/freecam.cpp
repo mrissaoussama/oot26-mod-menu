@@ -3,6 +3,7 @@
 #include "mem.hpp"
 #include "pad.hpp"
 #include "log.hpp"
+#include "spawn.hpp"
 
 namespace oot::freecam {
 
@@ -15,6 +16,7 @@ namespace oot::freecam {
         float s_Fwd[3] = {0, 0, 1};
         float s_Speed = 0.15f;
         char s_Status[64];
+        u32 s_Calls, s_Matches;
 
         u64 GameCamera() {
             u64 p = *reinterpret_cast<const u64*>(mem::MainBase() + game::CameraPtr);
@@ -75,6 +77,8 @@ namespace oot::freecam {
 
     HOOK_DEFINE_TRAMPOLINE(UpdateMatrixHook) {
         static void Callback(void* cam, void* dst) {
+            s_Calls++;
+            if (reinterpret_cast<u64>(cam) == GameCamera()) { s_Matches++; spawn::Service(); }
             if (s_Active && reinterpret_cast<u64>(cam) == GameCamera()) {
                 u8* c = static_cast<u8*>(cam);
                 double at[3] = {s_Eye[0] + s_Fwd[0], s_Eye[1] + s_Fwd[1], s_Eye[2] + s_Fwd[2]};
@@ -154,6 +158,22 @@ namespace oot::freecam {
             }
         }
         return true;
+    }
+
+    void Move(const float d[3], float yaw, float pitch) {
+        for (int i = 0; i < 3; i++) s_Eye[i] += d[i];
+        Turn(yaw, pitch);
+    }
+
+    Debug GetDebug() {
+        Debug d{};
+        d.active = s_Active;
+        d.linkControl = s_LinkCtrl;
+        d.calls = s_Calls;
+        d.matches = s_Matches;
+        for (int i = 0; i < 3; i++) { d.eye[i] = float(s_Eye[i]); d.fwd[i] = s_Fwd[i]; }
+        d.camera = GameCamera();
+        return d;
     }
 
     bool ReadView(View* v) {

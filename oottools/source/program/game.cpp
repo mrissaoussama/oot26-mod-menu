@@ -166,6 +166,12 @@ namespace oot::game {
         }
     }
 
+    void StopPhysicsScan() {
+        if (!s_Scan.active) return;
+        s_Scan.active = false;
+        Line l; l << "[oottools] physics scan stopped";
+    }
+
     int PhysicsScanPercent() {
         if (!s_Scan.active) return -1;
         if (!s_Scan.bytesTotal) return 0;

@@ -32,4 +32,14 @@ namespace oot::freecam {
     };
     bool ReadView(View* v);
 
+    /* Server/debug: move the camera (world units) and turn it (radians). */
+    void Move(const float d[3], float yaw, float pitch);
+    struct Debug {
+        u8 active, linkControl, pad[2];
+        u32 calls, matches;  /* hook calls in total, and for the game camera */
+        float eye[3], fwd[3];
+        u64 camera;
+    };
+    Debug GetDebug();
+
 }

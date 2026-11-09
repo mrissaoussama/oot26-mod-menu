@@ -23,6 +23,11 @@ namespace oot::collview {
     /* Called once per frame before the overlay present. */
     void OnFrame();
 
+    /* Floor under Link (terrain), highlighted in magenta when on. */
+    void SetFloorHighlight(bool on);
+    bool FloorHighlight();
+    const char* FloorText();
+
     const char* Map();
     int Loaded();      /* edges loaded for the map, -1 if geom.bin is missing */
     int Drawn();       /* edges drawn last frame */

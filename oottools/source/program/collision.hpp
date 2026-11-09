@@ -19,6 +19,8 @@ namespace oot::collision {
     /* Background scan for records within radius of Link (a slice per frame). */
     void StartScan(float radius);
     void Step(u64 budget);
+    /* Stops a running scan; records found so far stay listed. */
+    void StopScan();
     int ScanPercent();
 
     int Nearest(Piece* out, int max);

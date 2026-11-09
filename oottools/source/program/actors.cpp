@@ -63,6 +63,12 @@ namespace oot::actors {
             return table[0] == 0 || !memcmp(table, "Drop", 4) || !memcmp(table, "None", 4);
         }
 
+        /* Slots come from an earlier scan; after a map change the memory may belong to something else. */
+        bool StillDropSlot(u64 x) {
+            u64 h = x - 0x30;
+            return mem::Accessible(h, 16, Perm_R) && !memcmp(reinterpret_cast<const void*>(h), DropHeader, 16) && IsDropSlot(h);
+        }
+
         void Finish() {
             s_Scan.active = false;
             memcpy(s_Actors, s_NewActors, s_NewActorCount * 8);
@@ -242,7 +248,7 @@ namespace oot::actors {
         int changed = 0;
         for (int i = 0; i < s_DropCount; i++) {
             u64 x = s_Drops[i];
-            if (!mem::Accessible(x + 0xA0, 0x80, Perm_Rw)) continue;
+            if (!StillDropSlot(x)) continue;
             char* buf = reinterpret_cast<char*>(x + 0xA0);
             /* keep the first original only */
             bool saved = false;
@@ -262,7 +268,7 @@ namespace oot::actors {
     int RestoreDrops() {
         int n = 0;
         for (int k = 0; k < s_DropOrigCount; k++) {
-            if (!mem::Accessible(s_DropOrigAddr[k] + 0xA0, 0x80, Perm_Rw)) continue;
+            if (!StillDropSlot(s_DropOrigAddr[k])) continue;
             memcpy(reinterpret_cast<void*>(s_DropOrigAddr[k] + 0xA0), s_DropOrig[k], 0x80);
             n++;
         }

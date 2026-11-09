@@ -81,6 +81,14 @@ namespace oot::collision {
         s_NewCount = 0;
     }
 
+    void StopScan() {
+        if (!s_Scan.active) return;
+        s_Scan.active = false;
+        memcpy(s_Recs, s_New, s_NewCount * sizeof(u64));
+        s_Count = s_NewCount;
+        Line l; l << "[oottools] collision scan stopped, "; l.Dec(s_Count) << " records";
+    }
+
     int ScanPercent() {
         if (!s_Scan.active) return -1;
         return s_Scan.total ? int(s_Scan.done * 100 / s_Scan.total) : 0;

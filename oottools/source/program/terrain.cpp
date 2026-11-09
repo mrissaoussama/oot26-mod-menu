@@ -1,0 +1,284 @@
+#include "terrain.hpp"
+#include "overlay.hpp"
+#include "sdfs.hpp"
+#include "log.hpp"
+#include <cstring>
+
+namespace oot::terrain {
+
+    namespace {
+        struct Header { char magic[4]; u32 version; float cell, originX, originZ; u32 nx, nz, flagCount; };
+        struct CellIndex { u32 offset, count; };
+        struct Tri { s16 v[9]; u8 material, sub; u16 flag; u8 edges, pad; };
+        static_assert(sizeof(Header) == 32 && sizeof(Tri) == 24);
+
+        constexpr int MaxIndex = 65536;
+        constexpr int MaxFlags = 8192;
+        constexpr int MaxTris = 180000;
+        constexpr int MaxCells = 64;
+        constexpr float Q = 1.0f / 32.0f;
+
+        Header s_Header;
+        CellIndex s_Index[MaxIndex];
+        u64 s_Flags[MaxFlags];
+        char s_Path[96];
+        char s_Map[64];
+        int s_State; /* 0 none, 1 ok, -1 missing */
+
+        struct Cell { int ix, iz; u32 start, count; float x0, y0, z0; };
+        Cell s_Cells[MaxCells];
+        int s_CellCount;
+        Tri s_Tris[MaxTris];
+        u32 s_TriCount;
+        int s_CenterX = 1 << 30, s_CenterZ = 1 << 30, s_LoadedRadius;
+
+        u32 s_Mask = (1u << Floors) | (1u << Void) | (1u << NoRespawn) | (1u << Lava) | (1u << Water) | (1u << Slip) | (1u << Climb);
+        float s_Range = 12.0f;
+
+        constexpr u64 FlagSlip = 1ull << 2, FlagAbyss = 1ull << 4, FlagEdge = 1ull << 15, FlagNoRespawn = 1ull << 16;
+        constexpr u64 FlagLadder = 0xB, FlagClimb = 1ull << 40, FlagHookshot = (1ull << 44) | (1ull << 50);
+
+        /* Palette offsets (from PaletteBase). */
+        enum Col { CVoid, CEdge, CNoRespawn, CLava, CWater, CBog, CSlip, CClimb, CHook, CGrass, CSand, CSnow, CStone, CMetal, CWood, CIce, COther, CShape, CFloor };
+        constexpr u32 Colors[PaletteSize] = {
+            0xFFC8008C, 0xFF3C00C8, 0xFFC8DC28, 0xFF006EFF, 0xFFE6783C, 0xFF28AA82, 0xFFFFEBBE, 0xFF3CFF3C, 0xFF50E6FF,
+            0xFF3CA06E, 0xFF82CDE1, 0xFFFFFAFA, 0xFF969696, 0xFF91735F, 0xFF3273AF, 0xFFFFF0C8, 0xFFAAAAAA, 0xFF5A5A5A, 0xFFFF00FF,
+        };
+
+        const char* const CatNames[CatCount] = {
+            "floors and walls (by material)", "void / edge of the world", "no respawn", "lava", "water and bog",
+            "slippery", "climbable / ladders", "hookshot targets", "terrain shape lines",
+        };
+
+        const char* const MatNames[] = {
+            "Undefined", "Soil", "Grass", "Sand", "HeavySand", "Snow", "HeavySnow", "Stone", "StoneSlip", "StoneNoSlip",
+            "Metal", "MetalSlip", "MetalNoSlip", "WireNet", "Wood", "Ice", "Cloth", "Glass", "Bone", "Rope", "Character",
+            "Ragdoll", "Meat", "Vegetable", "Bomb", "MagicBall", "Barrier", "AirWall", "Water", "HotWater", "IceWater",
+            "Lava", "Bog", "ContaminatedWater", "Gas", "InvalidateRestartPos", "HorseSpeedLimit", "ForbidDynamicCutting",
+            "ForbidHorseReturn", "WaterSlip", "HorseDelete", "DropItem", "Skulltula", "PoisonBog", "WoodSlip", "IceNoSlip",
+        };
+        const char* const SubNames[] = {
+            "", "Soft", "Hard", "Light", "Heavy", "Marble", "DgnLight", "DgnHeavy", "Shallow", "Deep", "Moss", "Long",
+            "WithMud", "Leaf", "Straw", "Thatch", "Thin", "Thick", "Ice", "Hot", "Poison", "StoneBottom", "Sherbet",
+            "Carpet", "Leather", "Pile", "Spike", "SpikeWeak", "Black", "Yellow", "HorseReturnToSafePos", "Spore",
+            "Terrain", "TerrainShallow", "WithStone", "WitheredLeaf", "SpiderWeb", "FloatingCarpet", "GanonCastleBridge",
+            "SmallAmount", "MediumAmount", "LargeAmount", "FakeWall", "Vine", "WithSoil", "ZeldaBarrier", "MagicBeanLeaf",
+            "SoilBottom", "StoneLightBottom", "SandBottom", "HorseForbidToSlide", "HammerNoThrough", "GanonSword", "KeepAwayDrop",
+        };
+        const char* const FlagNames[64] = {
+            "LadderUp", "Ladder", "Slip", "LadderSide", "Abyss", "NarrowPlace", "FlowFall", "InvalidateRestartPosForHorse",
+            "NoPreventFall", "NoStick", "IndoorCamera", "IndoorWithWall", "IndoorWithRoof", "IndoorStatIgnore", "Wet",
+            "EdgeOfTheWorld", "DisableRespawn", "DisableSurfaceVelocity", "DisableImpulse", "DontIgnoreInertiaForce",
+            "DontGenerateNavMesh", "Unridable", "DisableContactExceptAlready", "ForbiddenGeneratingEnemy",
+            "ForbiddenGeneratingEnemyLeeverBig", "ForbiddenGeneratingAnimal", "ForbiddenGeneratingInsect",
+            "ForbiddenGeneratingFish", "ForbiddenGeneratingBird", "ForbiddenGeneratingMaterial", "NonEnemySearch",
+            "IgnoredByNavMesh", "Spike_Y_Minus", "Invalid_00", "BakeInstanceID", "Fruit", "ForbiddenPlayerWaitNarrow",
+            "Invalid_02", "CameraAtBlock", "IgnoreAttach", "Climb", "NoClamber", "JumpField", "DelayClamber", "StickHookshot",
+            "CameraChange", "ForbiddenExclusionGuay", "GlassTruthPassThrough", "SlipWithoutHeavyBoot", "ThroughPlayerAttack",
+            "HookshotEffective", "NoHandClamber", "Invalid_03", "CameraPassThroughWhenOccluded", "DisableCGOForNavMesh",
+            "CameraPassThroughUnder", "Fountain", "Low2dVolume", "FallLiftedCucco", "WallWater",
+            "ForbiddenAllIfPlayerContacting", "ForbiddenCreateDrop", "Filter_Air", "GlassTruthPassThroughFloor",
+        };
+        /* Flags worth showing in the floor line (the rest are camera, nav mesh and spawn hints). */
+        constexpr u64 ShownFlags = FlagLadder | (1ull << 3) | FlagSlip | FlagAbyss | (1ull << 5) | (1ull << 6) | (1ull << 8) | (1ull << 9) |
+                                   (1ull << 14) | FlagEdge | FlagNoRespawn | (1ull << 21) | FlagClimb | (1ull << 41) | (1ull << 42) |
+                                   (1ull << 43) | FlagHookshot | (1ull << 48) | (1ull << 51) | (1ull << 59);
+
+        void Copy(char* dst, const char* src, int size) {
+            int i = 0;
+            for (; i < size - 1 && src[i]; i++) dst[i] = src[i];
+            dst[i] = 0;
+        }
+
+        /* Category and palette color of a triangle. */
+        int Classify(const Tri& t, int* color) {
+            u64 f = t.flag < s_Header.flagCount ? s_Flags[t.flag] : 0;
+            u8 m = t.material;
+            if (f & FlagAbyss) { *color = CVoid; return Void; }
+            if (f & FlagEdge) { *color = CEdge; return Void; }
+            if ((f & FlagNoRespawn) || m == 35) { *color = CNoRespawn; return NoRespawn; }
+            if (m == 31) { *color = CLava; return Lava; }
+            if (m == 28 || m == 29 || m == 30 || m == 33 || m == 39) { *color = CWater; return Water; }
+            if (m == 32 || m == 43) { *color = CBog; return Water; }
+            if ((f & FlagSlip) || m == 8 || m == 11 || m == 44) { *color = CSlip; return Slip; }
+            if (f & (FlagClimb | FlagLadder)) { *color = CClimb; return Climb; }
+            if (f & FlagHookshot) { *color = CHook; return Hookshot; }
+            switch (m) {
+                case 1: case 2: *color = CGrass; break;
+                case 3: case 4: *color = CSand; break;
+                case 5: case 6: *color = CSnow; break;
+                case 7: case 9: *color = CStone; break;
+                case 10: case 12: case 13: *color = CMetal; break;
+                case 14: *color = CWood; break;
+                case 15: case 45: *color = CIce; break;
+                default: *color = COther; break;
+            }
+            return Floors;
+        }
+
+        void Vertex(const Cell& c, const Tri& t, int i, float out[3]) {
+            out[0] = c.x0 + t.v[i * 3] * Q;
+            out[1] = c.y0 + t.v[i * 3 + 1] * Q;
+            out[2] = c.z0 + t.v[i * 3 + 2] * Q;
+        }
+
+        bool OpenMap(const char* map) {
+            Copy(s_Map, map, sizeof(s_Map));
+            s_CellCount = 0;
+            s_TriCount = 0;
+            s_CenterX = s_CenterZ = 1 << 30;
+            s_State = -1;
+            int n = 0;
+            for (const char* p = "sd:/oottools/terrain/"; *p; p++) s_Path[n++] = *p;
+            for (const char* p = map; *p && n < 86; p++) s_Path[n++] = *p;
+            for (const char* p = ".bin"; *p; p++) s_Path[n++] = *p;
+            s_Path[n] = 0;
+            if (sdfs::ReadAt(s_Path, 0, &s_Header, sizeof(s_Header)) != sizeof(s_Header) || memcmp(s_Header.magic, "OTTR", 4) != 0 ||
+                s_Header.version != 1 || s_Header.nx * s_Header.nz > u32(MaxIndex) || s_Header.flagCount > u32(MaxFlags) || !(s_Header.cell > 0)) {
+                Line l; l << "[oottools] terrain: no data for " << map;
+                return false;
+            }
+            u64 indexBytes = u64(s_Header.nx) * s_Header.nz * sizeof(CellIndex);
+            if (sdfs::ReadAt(s_Path, sizeof(Header), s_Index, indexBytes) != s64(indexBytes)) return false;
+            u64 flagBytes = u64(s_Header.flagCount) * 8;
+            if (flagBytes && sdfs::ReadAt(s_Path, sizeof(Header) + indexBytes, s_Flags, flagBytes) != s64(flagBytes)) return false;
+            s_State = 1;
+            Line l; l << "[oottools] terrain: " << map << " "; l.Dec(s_Header.nx) << "x"; l.Dec(s_Header.nz) << " cells";
+            return true;
+        }
+
+        void LoadCells(int cx, int cz, int radius) {
+            s_CellCount = 0;
+            s_TriCount = 0;
+            /* Rings outward so the nearest cells win if the buffer fills up. */
+            for (int ring = 0; ring <= radius; ring++) {
+                for (int dz = -ring; dz <= ring; dz++) {
+                    for (int dx = -ring; dx <= ring; dx++) {
+                        if ((dx > -ring && dx < ring) && (dz > -ring && dz < ring)) continue;
+                        int ix = cx + dx, iz = cz + dz;
+                        if (ix < 0 || iz < 0 || ix >= int(s_Header.nx) || iz >= int(s_Header.nz) || s_CellCount >= MaxCells) continue;
+                        const CellIndex& e = s_Index[ix + iz * s_Header.nx];
+                        if (!e.count || s_TriCount + e.count > u32(MaxTris)) continue;
+                        float baseY = 0;
+                        if (sdfs::ReadAt(s_Path, e.offset, &baseY, 4) != 4) continue;
+                        s64 want = s64(e.count) * s64(sizeof(Tri));
+                        if (sdfs::ReadAt(s_Path, e.offset + 4, s_Tris + s_TriCount, u64(want)) != want) continue;
+                        s_Cells[s_CellCount++] = Cell{ix, iz, s_TriCount, e.count,
+                                                      s_Header.originX + ix * s_Header.cell, baseY, s_Header.originZ + iz * s_Header.cell};
+                        s_TriCount += e.count;
+                    }
+                }
+            }
+        }
+    }
+
+    const char* CatName(int c) { return c >= 0 && c < CatCount ? CatNames[c] : "?"; }
+
+    void SetPalette() {
+        for (int i = 0; i < PaletteSize; i++) overlay::SetWireColor(PaletteBase + i, Colors[i]);
+    }
+
+    void SetMask(u32 mask) { s_Mask = mask; }
+    u32 Mask() { return s_Mask; }
+    void SetRange(float r) { s_Range = r < 2 ? 2 : r > 40 ? 40 : r; }
+    float Range() { return s_Range; }
+    int Loaded() { return s_State < 0 ? -1 : int(s_TriCount); }
+
+    void Update(const char* map, const float center[3]) {
+        if (!map[0]) return;
+        if (strncmp(map, s_Map, sizeof(s_Map)) != 0) OpenMap(map);
+        if (s_State != 1) return;
+        float cell = s_Header.cell;
+        int cx = int((center[0] - s_Header.originX) / cell), cz = int((center[2] - s_Header.originZ) / cell);
+        int radius = int(s_Range / cell) + 1;
+        if (cx == s_CenterX && cz == s_CenterZ && radius == s_LoadedRadius) return;
+        s_CenterX = cx;
+        s_CenterZ = cz;
+        s_LoadedRadius = radius;
+        LoadCells(cx, cz, radius);
+    }
+
+    int Draw(const float center[3], EdgeFn fn) {
+        if (s_State != 1 || !s_Mask) return 0;
+        float r = s_Range, r2 = r * r;
+        int drawn = 0;
+        bool shape = s_Mask & (1u << Shape);
+        for (int c = 0; c < s_CellCount; c++) {
+            const Cell& cell = s_Cells[c];
+            float nx = center[0] < cell.x0 ? cell.x0 : center[0] > cell.x0 + s_Header.cell ? cell.x0 + s_Header.cell : center[0];
+            float nz = center[2] < cell.z0 ? cell.z0 : center[2] > cell.z0 + s_Header.cell ? cell.z0 + s_Header.cell : center[2];
+            if ((nx - center[0]) * (nx - center[0]) + (nz - center[2]) * (nz - center[2]) > r2) continue;
+            for (u32 i = cell.start; i < cell.start + cell.count; i++) {
+                const Tri& t = s_Tris[i];
+                if (!t.edges) continue;
+                int color;
+                int cat = Classify(t, &color);
+                bool catOn = s_Mask & (1u << cat);
+                u8 edges = (catOn ? (t.edges & 7) : 0) | (shape ? (t.edges >> 3) & 7 : 0);
+                if (!edges) continue;
+                float v[3][3];
+                for (int k = 0; k < 3; k++) Vertex(cell, t, k, v[k]);
+                float mx = (v[0][0] + v[1][0] + v[2][0]) / 3 - center[0];
+                float my = (v[0][1] + v[1][1] + v[2][1]) / 3 - center[1];
+                float mz = (v[0][2] + v[1][2] + v[2][2]) / 3 - center[2];
+                if (mx * mx + my * my + mz * mz > r2) continue;
+                for (int k = 0; k < 3; k++) {
+                    if (!(edges & (1 << k))) continue;
+                    bool border = catOn && (t.edges & (1 << k));
+                    fn(v[k], v[(k + 1) % 3], PaletteBase + (border ? color : CShape));
+                    drawn++;
+                }
+            }
+        }
+        return drawn;
+    }
+
+    Floor Under(const float pos[3]) {
+        Floor best{};
+        if (s_State != 1) return best;
+        for (int c = 0; c < s_CellCount; c++) {
+            const Cell& cell = s_Cells[c];
+            if (pos[0] < cell.x0 - 4 || pos[0] > cell.x0 + s_Header.cell + 4 || pos[2] < cell.z0 - 4 || pos[2] > cell.z0 + s_Header.cell + 4) continue;
+            for (u32 i = cell.start; i < cell.start + cell.count; i++) {
+                const Tri& t = s_Tris[i];
+                float v[3][3];
+                for (int k = 0; k < 3; k++) Vertex(cell, t, k, v[k]);
+                /* Barycentric test in x/z. */
+                float d = (v[1][2] - v[2][2]) * (v[0][0] - v[2][0]) + (v[2][0] - v[1][0]) * (v[0][2] - v[2][2]);
+                if (d > -1e-6f && d < 1e-6f) continue;
+                float a = ((v[1][2] - v[2][2]) * (pos[0] - v[2][0]) + (v[2][0] - v[1][0]) * (pos[2] - v[2][2])) / d;
+                float b = ((v[2][2] - v[0][2]) * (pos[0] - v[2][0]) + (v[0][0] - v[2][0]) * (pos[2] - v[2][2])) / d;
+                float g = 1 - a - b;
+                if (a < 0 || b < 0 || g < 0) continue;
+                float y = a * v[0][1] + b * v[1][1] + g * v[2][1];
+                if (y > pos[1] + 0.5f || (best.valid && y <= best.y)) continue;
+                best.valid = true;
+                best.y = y;
+                best.material = t.material;
+                best.sub = t.sub;
+                best.flags = t.flag < s_Header.flagCount ? s_Flags[t.flag] : 0;
+                for (int k = 0; k < 3; k++) for (int j = 0; j < 3; j++) best.tri[k * 3 + j] = v[k][j];
+            }
+        }
+        return best;
+    }
+
+    void Describe(const Floor& f, char* out, int size) {
+        int n = 0;
+        auto put = [&](const char* s) { while (*s && n < size - 1) out[n++] = *s++; };
+        if (!f.valid) { put("no floor data"); out[n] = 0; return; }
+        put(f.material < sizeof(MatNames) / sizeof(MatNames[0]) ? MatNames[f.material] : "?");
+        if (f.sub && f.sub < sizeof(SubNames) / sizeof(SubNames[0])) { put(" ("); put(SubNames[f.sub]); put(")"); }
+        u64 shown = f.flags & ShownFlags;
+        bool first = true;
+        for (int i = 0; i < 64; i++) {
+            if (!(shown & (1ull << i))) continue;
+            put(first ? " [" : ", ");
+            put(FlagNames[i]);
+            first = false;
+        }
+        if (!first) put("]");
+        out[n] = 0;
+    }
+
+}

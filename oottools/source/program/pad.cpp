@@ -42,7 +42,11 @@ namespace oot::pad {
         /* L+R+D-pad are tool combos: the game must not see them. */
         bool ToolCombo(const State* s, int n) {
             u64 hold = s_ComboHold.load();
-            for (int i = 0; i < n; i++) if ((s[i].buttons & hold) == hold && (s[i].buttons & Dpad)) return true;
+            if (!hold) return false;
+            for (int i = 0; i < n; i++) {
+                if ((s[i].buttons & hold) != hold) continue;
+                if (hold == LS || (s[i].buttons & Dpad)) return true;
+            }
             return false;
         }
 

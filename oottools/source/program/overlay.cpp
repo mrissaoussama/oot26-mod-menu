@@ -61,9 +61,9 @@ namespace oot::overlay {
         constexpr u64 SolidBytes = u64(SolidPx) * MaxBpp;
         constexpr u64 SolidPoolBytes = (SolidBytes * WireColors + 0xFFF) & ~0xFFFull;
         constexpr int DynSlices = 3;
-        constexpr u64 DynCmdBytes = 0x80000;
+        constexpr u64 DynCmdBytes = 0x140000;
         constexpr u64 DynCtrlBytes = 0x10000;
-        constexpr int MaxWire = 4000;
+        constexpr int MaxWire = 12000;
         alignas(0x1000) u8 s_SolidMem[SolidPoolBytes];
         alignas(0x1000) u8 s_DynCmdMem[DynCmdBytes * DynSlices];
         alignas(0x1000) u8 s_DynCtrlMem[DynCtrlBytes * DynSlices];

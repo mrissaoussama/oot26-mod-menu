@@ -1,4 +1,5 @@
 #include "lists.hpp"
+#include "spawn.hpp"
 #include "overlay.hpp"
 #include "pad.hpp"
 #include "game.hpp"
@@ -91,7 +92,7 @@ namespace oot::lists {
         char s_SpawnFile[SpawnFileSize];
         u32 s_SpawnLine[MaxItems];
         int s_SpawnCount = -1;
-        const char* SpawnCategories[] = {"all", "Enemy", "Npc", "Obj", "Item", "Dm", "Animal", "Weapon", "Armor", "FldObj", "Land", "other"};
+        const char* SpawnCategories[] = {"all", "Boss", "Enemy", "Npc", "Obj", "Item", "Dm", "Animal", "Weapon", "Armor", "FldObj", "Land", "other"};
         constexpr int SpawnCategoryCount = sizeof(SpawnCategories) / sizeof(SpawnCategories[0]);
 
         /* Flags data: sd:/oottools/flags.txt "hash|type|name". */
@@ -199,9 +200,14 @@ namespace oot::lists {
                         Field(line, 2, cat, sizeof(cat));
                         bool other = st.category == SpawnCategoryCount - 1;
                         bool match = false;
-                        if (other) {
+                        if (st.category == 1) {
+                            char name[64];
+                            Field(line, 0, name, sizeof(name));
+                            match = (Contains(name, 64, "DungeonBoss") || Contains(name, 64, "MiddleBoss")) && !Contains(name, 64, "Dictionary") &&
+                                    !Contains(name, 64, "Bullet") && !Contains(name, 64, "EftLoc");
+                        } else if (other) {
                             match = true;
-                            for (int c = 1; c < SpawnCategoryCount - 1; c++) if (!strcmp(cat, SpawnCategories[c])) match = false;
+                            for (int c = 2; c < SpawnCategoryCount - 1; c++) if (!strcmp(cat, SpawnCategories[c])) match = false;
                         } else match = !strcmp(cat, SpawnCategories[st.category]);
                         if (!match) continue;
                     }
@@ -344,6 +350,13 @@ namespace oot::lists {
                 if (item >= 0 && Pressed(now, prev, pad::A)) {
                     char name[64];
                     Field(s_SpawnFile + s_SpawnLine[item], 0, name, sizeof(name));
+                    float pos[3];
+                    if (!spawn::InFrontOfLink(3.0f, 0.5f, pos)) SetStatus("Link not found");
+                    else { Fmt f; f.S(spawn::Request(name, pos) ? "spawning " : "spawn queue full: ").S(name); SetStatus(f.b); }
+                }
+                if (item >= 0 && Pressed(now, prev, pad::X)) {
+                    char name[64];
+                    Field(s_SpawnFile + s_SpawnLine[item], 0, name, sizeof(name));
                     if (actors::ScanPercent() < 0 && actors::DropCount() == 0) { actors::StartScan(); SetStatus("scanning drop slots, press A again when done"); }
                     else { Fmt f; f.S(name).S(" in ").I(actors::SetDrops(name)).S(" drops: break a pot"); SetStatus(f.b); }
                 }
@@ -430,7 +443,7 @@ namespace oot::lists {
         Fmt help;
         switch (k) {
             case Kind::Actors: help.S("A go X del Y frz R scan - sys + find"); break;
-            case Kind::Spawner: help.S("A set drops Y restore - category + find"); break;
+            case Kind::Spawner: help.S("A spawn X pot drops Y restore - cat + find"); break;
             case Kind::Flags: help.S("A toggle/+1 Y -1 X changes - type R named + find"); break;
         }
         overlay::Put(1, overlay::Rows - 3, help.b, Gray);

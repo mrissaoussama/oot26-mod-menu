@@ -13,6 +13,7 @@
 #include "lists.hpp"
 #include "freecam.hpp"
 #include "collview.hpp"
+#include "terrain.hpp"
 #include <cstring>
 
 namespace oot::menu {
@@ -22,11 +23,11 @@ namespace oot::menu {
         constexpr u32 White = 0xFFFFFFFF, Gray = 0xFFA0A0A0, Yellow = 0xFF40E0FF, Green = 0xFF60FF60, Red = 0xFF6060FF;
         constexpr u32 CursorBg = 0xF0704020;
         struct ComboChoice { u64 hold; const char* name; };
-        constexpr ComboChoice Combos[] = {{0, "D-pad"}, {pad::L | pad::R, "L+R"}, {pad::ZL | pad::ZR, "ZL+ZR"}, {pad::Minus, "Minus"}};
+        constexpr ComboChoice Combos[] = {{pad::LS, "LS"}, {pad::L | pad::R, "L+R"}, {pad::ZL | pad::ZR, "ZL+ZR"}, {pad::Minus, "Minus"}};
         int s_Combo;
         u64 OpenCombo() { return Combos[s_Combo].hold | pad::Down; }
 
-        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View };
+        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces };
 
         bool s_Open;
         bool s_PendingRecord;
@@ -46,17 +47,19 @@ namespace oot::menu {
         int s_CollShown;
 
         /* Collision view page. */
-        enum ViewItem { ViewOn, ViewRange, ViewWidth, ViewKind0, ViewPieces = ViewKind0 + collview::KindCount, ViewItems };
+        enum ViewItem { ViewOn, ViewRange, ViewWidth, ViewFloor, ViewZonesItem, ViewSurfacesItem, ViewPieces, ViewItems };
+        enum SurfItem { SurfRange, SurfCat0, SurfItems = SurfCat0 + terrain::CatCount };
         constexpr int Ranges[] = {20, 40, 80, 150};
+        constexpr int TerrainRanges[] = {6, 12, 20, 30};
         u64 s_FcPrev;
 
         /* HUD pins. */
-        enum Pin : u32 { PinInputs = 1, PinPos = 2, PinVel = 4, PinHealth = 8, PinFrame = 16 };
+        enum Pin : u32 { PinInputs = 1, PinPos = 2, PinVel = 4, PinHealth = 8, PinFrame = 16, PinFloor = 32 };
         u32 s_Pins = PinInputs | PinPos | PinVel | PinFrame;
         int s_Ctrl;          /* controller display: 0 off, 1 small, 2 large */
         int s_Corner;        /* 0 TL, 1 TR, 2 BL, 3 BR */
         int s_PinWatches;    /* first N custom watches */
-        enum SettingItem { SetHud, SetCorner, SetInputs, SetCtrl, SetPos, SetVel, SetHealth, SetFrame, SetWatches, SetCombo, SetReload, SetItems };
+        enum SettingItem { SetHud, SetCorner, SetInputs, SetCtrl, SetPos, SetVel, SetHealth, SetFrame, SetFloor, SetWatches, SetCombo, SetReload, SetItems };
 
         constexpr int Slots = 3;
         float s_Slots[Slots][3];
@@ -125,6 +128,8 @@ namespace oot::menu {
             switch (s_Page) {
                 case Page::Main: return 10;
                 case Page::View: return ViewItems;
+                case Page::ViewZones: return collview::KindCount;
+                case Page::ViewSurfaces: return SurfItems;
                 case Page::Collision: return s_CollShown > 0 ? s_CollShown : 1;
                 case Page::Settings: return SetItems;
                 case Page::Tas: return 4 + (s_FileCount > 0 ? s_FileCount : 0);
@@ -152,6 +157,9 @@ namespace oot::menu {
             settings::SetInt("view_mask", int(collview::KindMask()));
             settings::SetInt("view_range", int(collview::Range()));
             settings::SetInt("view_width", collview::Thickness());
+            settings::SetInt("view_floor", collview::FloorHighlight());
+            settings::SetInt("terrain_mask", int(terrain::Mask()));
+            settings::SetInt("terrain_range", int(terrain::Range()));
             for (int i = 0; i < Slots; i++) {
                 if (!s_SlotUsed[i]) continue;
                 char key[8] = {'p', 'o', 's', char('1' + i), 0};
@@ -191,6 +199,9 @@ namespace oot::menu {
             collview::SetKindMask(u32(settings::GetInt("view_mask", int(collview::KindMask()))));
             collview::SetRange(float(settings::GetInt("view_range", 40)));
             collview::SetThickness(settings::GetInt("view_width", 2));
+            collview::SetFloorHighlight(settings::GetInt("view_floor", 1));
+            terrain::SetMask(u32(settings::GetInt("terrain_mask", int(terrain::Mask()))));
+            terrain::SetRange(float(settings::GetInt("terrain_range", 12)));
             for (int i = 0; i < Slots; i++) {
                 char key[8] = {'p', 'o', 's', char('1' + i), 0};
                 const char* v = settings::Get(key);
@@ -286,8 +297,22 @@ namespace oot::menu {
                         while (i < n && Ranges[i] <= int(collview::Range())) i++;
                         collview::SetRange(float(Ranges[i % n]));
                     } else if (s_Cursor == ViewWidth) collview::SetThickness(collview::Thickness() % 4 + 1);
+                    else if (s_Cursor == ViewFloor) collview::SetFloorHighlight(!collview::FloorHighlight());
+                    else if (s_Cursor == ViewZonesItem) { Enter(Page::ViewZones); break; }
+                    else if (s_Cursor == ViewSurfacesItem) { Enter(Page::ViewSurfaces); break; }
                     else if (s_Cursor == ViewPieces) { Enter(Page::Collision); break; }
-                    else collview::SetKindMask(collview::KindMask() ^ (1u << (s_Cursor - ViewKind0)));
+                    SaveSettings();
+                    break;
+                case Page::ViewZones:
+                    collview::SetKindMask(collview::KindMask() ^ (1u << s_Cursor));
+                    SaveSettings();
+                    break;
+                case Page::ViewSurfaces:
+                    if (s_Cursor == SurfRange) {
+                        int n = sizeof(TerrainRanges) / sizeof(TerrainRanges[0]), i = 0;
+                        while (i < n && TerrainRanges[i] <= int(terrain::Range())) i++;
+                        terrain::SetRange(float(TerrainRanges[i % n]));
+                    } else terrain::SetMask(terrain::Mask() ^ (1u << (s_Cursor - SurfCat0)));
                     SaveSettings();
                     break;
                 case Page::Collision:
@@ -303,6 +328,7 @@ namespace oot::menu {
                         case SetVel: s_Pins ^= PinVel; break;
                         case SetHealth: s_Pins ^= PinHealth; break;
                         case SetFrame: s_Pins ^= PinFrame; break;
+                        case SetFloor: s_Pins ^= PinFloor; break;
                         case SetWatches: s_PinWatches = (s_PinWatches + 1) % (watches::Max + 1); break;
                         case SetCombo:
                             s_Combo = (s_Combo + 1) % int(sizeof(Combos) / sizeof(Combos[0]));
@@ -357,7 +383,7 @@ namespace oot::menu {
 
         void Back() {
             if (s_Page == Page::Main) Toggle();
-            else if (s_Page == Page::Collision) Enter(Page::View);
+            else if (s_Page == Page::Collision || s_Page == Page::ViewZones || s_Page == Page::ViewSurfaces) Enter(Page::View);
             else Enter(Page::Main);
         }
 
@@ -394,12 +420,14 @@ namespace oot::menu {
                 if (Pressed(now, pad::X)) { Fmt f; f.S("disabled ").I(collision::DisableWithin(5.0f)).S(" pieces within 5 m"); SetStatus(f.b); }
                 if (Pressed(now, pad::Y)) { Fmt f; f.S("restored ").I(collision::RestoreAll()).S(" pieces"); SetStatus(f.b); }
                 if (Pressed(now, pad::R)) { collision::StartScan(40.0f); SetStatus("rescanning collision"); }
+                if (Pressed(now, pad::ZL)) { collision::StopScan(); SetStatus("scan stopped"); }
             }
             if (s_Page == Page::Tas) {
                 int nChoices = sizeof(RepeatChoices) / sizeof(RepeatChoices[0]);
                 if (Pressed(now, pad::Right)) { s_RepeatChoice = (s_RepeatChoice + 1) % nChoices; SaveSettings(); }
                 if (Pressed(now, pad::Left)) { s_RepeatChoice = (s_RepeatChoice + nChoices - 1) % nChoices; SaveSettings(); }
             }
+            if (s_Page == Page::Link && Pressed(now, pad::ZL) && game::PhysicsScanPercent() >= 0) { game::StopPhysicsScan(); SetStatus("physics scan stopped"); }
             if (Pressed(now, pad::A)) Activate();
             else if (Pressed(now, pad::B)) Back();
             s_Prev = now;
@@ -448,7 +476,7 @@ namespace oot::menu {
                     Fmt h; h.S("health ");
                     if (game::ReadHealth(&hp, &max)) h.I(hp).S("/").I(max).S(" quarters"); else h.S("not found");
                     Fmt ph; ph.S("  physics records ").I(game::PhysicsCount());
-                    if (game::PhysicsScanPercent() >= 0) ph.S(" (scanning ").I(game::PhysicsScanPercent()).S("%)");
+                    if (game::PhysicsScanPercent() >= 0) ph.S(" (scanning ").I(game::PhysicsScanPercent()).S("%, ZL stops)");
                     h.S(ph.b);
                     overlay::Put(2, row++, h.b, Gray);
                     for (int i = 0; i < Slots; i++) {
@@ -495,9 +523,24 @@ namespace oot::menu {
                         else m.S("  edges ").I(collview::Loaded()).S("  drawn ").I(collview::Drawn()).S("  rects ").I(overlay::WireRects());
                         overlay::Put(2, row++, m.b, Gray);
                     }
+                    {
+                        Fmt t; t.S("terrain ");
+                        if (terrain::Loaded() < 0) t.S("file missing"); else t.I(terrain::Loaded()).S(" triangles loaded");
+                        overlay::Put(2, row++, t.b, Gray);
+                        Fmt f; f.S("floor: ").S(collview::FloorText());
+                        overlay::Put(2, row++, f.b, 0xFFFF80FF);
+                    }
                     Item(row++, ViewOn, collview::Enabled() ? "Show: ON" : "Show: off", collview::Enabled() ? Green : White);
-                    Fmt r; r.S("Range: ").I(int(collview::Range())).S(" units around Link (camera in freecam)"); Item(row++, ViewRange, r.b);
+                    Fmt r; r.S("Zone range: ").I(int(collview::Range())).S(" units (camera in freecam)"); Item(row++, ViewRange, r.b);
                     Fmt w; w.S("Line width: ").I(collview::Thickness()); Item(row++, ViewWidth, w.b);
+                    Item(row++, ViewFloor, collview::FloorHighlight() ? "Highlight floor under Link: on" : "Highlight floor under Link: off");
+                    Item(row++, ViewZonesItem, "Walls and zones (void, loading, ...)...");
+                    Item(row++, ViewSurfacesItem, "Surfaces (floor types, hazards, ...)...");
+                    Item(row++, ViewPieces, "Collision pieces (switch off / restore)...");
+                    break;
+                }
+                case Page::ViewZones: {
+                    overlay::Put(1, row++, "Walls and zones (from the map layouts)", Yellow);
                     static constexpr u32 KindColors[collview::KindCount] = {
                         0xFFFFE000, 0xFFFF40A0, 0xFFC0C0C0, 0xFF2020FF, 0xFF0080FF, 0xFF00FFFF,
                         0xFF40FF40, 0xFFFF6020, 0xFFA0FFA0, 0xFFC080FF, 0xFFC0C000,
@@ -505,13 +548,27 @@ namespace oot::menu {
                     for (int k = 0; k < collview::KindCount; k++) {
                         bool on = collview::KindMask() & (1u << k);
                         Fmt f; f.S(on ? "[x] " : "[ ] ").S(collview::KindName(k));
-                        Item(row++, ViewKind0 + k, f.b, on ? KindColors[k] : Gray);
+                        Item(row++, k, f.b, on ? KindColors[k] : Gray);
                     }
-                    Item(row++, ViewPieces, "Collision pieces (switch off / restore)...");
+                    break;
+                }
+                case Page::ViewSurfaces: {
+                    overlay::Put(1, row++, "Surfaces (map terrain, outlines by type)", Yellow);
+                    Fmt f; f.S("floor: ").S(collview::FloorText()); overlay::Put(2, row++, f.b, 0xFFFF80FF);
+                    Fmt r; r.S("Range: ").I(int(terrain::Range())).S(" units"); Item(row++, SurfRange, r.b);
+                    static constexpr u32 CatColors[terrain::CatCount] = {
+                        0xFF3CA06E, 0xFFC8008C, 0xFFC8DC28, 0xFF006EFF, 0xFFE6783C, 0xFFFFEBBE, 0xFF3CFF3C, 0xFF50E6FF, 0xFF909090,
+                    };
+                    for (int k = 0; k < terrain::CatCount; k++) {
+                        bool on = terrain::Mask() & (1u << k);
+                        Fmt c; c.S(on ? "[x] " : "[ ] ").S(terrain::CatName(k));
+                        Item(row++, SurfCat0 + k, c.b, on ? CatColors[k] : Gray);
+                    }
+                    overlay::Put(2, row++, "grass green, sand, stone gray, wood brown, metal blue", Gray);
                     break;
                 }
                 case Page::Collision: {
-                    overlay::Put(1, row++, "Collision  A toggle  X off <5m  Y restore  R scan", Yellow);
+                    overlay::Put(1, row++, "Pieces  A toggle X off<5m Y restore R scan ZL stop", Yellow);
                     if (collision::ScanPercent() >= 0) { Fmt f; f.S("scanning ").I(collision::ScanPercent()).S("%"); overlay::Put(2, row++, f.b, Gray); }
                     s_CollShown = collision::Nearest(s_CollList, 12);
                     for (int i = 0; i < s_CollShown; i++) {
@@ -553,6 +610,7 @@ namespace oot::menu {
                     Fmt f; f.S("  pin velocity + air: ").S(onoff(s_Pins & PinVel)); Item(row++, SetVel, f.b);
                     Fmt h; h.S("  pin health: ").S(onoff(s_Pins & PinHealth)); Item(row++, SetHealth, h.b);
                     Fmt i; i.S("  pin frame + TAS frame: ").S(onoff(s_Pins & PinFrame)); Item(row++, SetFrame, i.b);
+                    Fmt fl; fl.S("  pin floor type (needs collision view on): ").S(onoff(s_Pins & PinFloor)); Item(row++, SetFloor, fl.b);
                     Fmt w; w.S("  pin custom watches: ").I(s_PinWatches); Item(row++, SetWatches, w.b);
                     Fmt cb; cb.S("Combo hold: ").S(Combos[s_Combo].name); Item(row++, SetCombo, cb.b);
                     Item(row++, SetReload, "Reload sd:/oottools/watches.txt");
@@ -578,8 +636,7 @@ namespace oot::menu {
             lists::Kind lk;
             overlay::Put(1, overlay::Rows - 2, ListPage(&lk) ? lists::Status() : s_Status, Gray);
             Fmt foot; foot.S("A ok B back  ");
-            if (Combos[s_Combo].hold) foot.S(Combos[s_Combo].name).S("+");
-            foot.S("Dn menu Up pause Rt step Lt load1");
+            foot.S(Combos[s_Combo].name).S("+ Dn menu Up pause Rt step Lt load1");
             overlay::Put(1, overlay::Rows - 1, foot.b, Gray);
         }
 
@@ -657,6 +714,10 @@ namespace oot::menu {
             Fmt v; v.S("vel ").F(li.vel[0], 2).S(" ").F(li.vel[1], 2).S(" ").F(li.vel[2], 2).S((li.stateBits & 0x40) ? " air" : " gnd");
             line(v.b, White);
         }
+        if ((s_Pins & PinFloor) && collview::Enabled()) {
+            Fmt f; f.S("floor ").S(collview::FloorText());
+            line(f.b, 0xFFFF80FF);
+        }
         if (s_Pins & PinHealth) {
             s32 hp = 0, max = 0;
             Fmt h; h.S("hp ");
@@ -702,8 +763,6 @@ namespace oot::menu {
         static u64 s_ComboPrev;
         static u64 s_ComboPrev2;
         bool combo = (now & OpenCombo()) == OpenCombo() && (s_ComboPrev & OpenCombo()) != OpenCombo();
-        /* With the D-pad-only combo, Down navigates inside the menu; B on the main page closes it. */
-        if (s_Open && Combos[s_Combo].hold == 0) combo = false;
         s_ComboPrev = now;
         if (!s_Open) {
             control::CheckCombos(now, s_ComboPrev2);

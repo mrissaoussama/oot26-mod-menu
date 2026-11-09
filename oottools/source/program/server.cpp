@@ -3,6 +3,8 @@
 #include "log.hpp"
 #include "mem.hpp"
 #include "menu.hpp"
+#include "freecam.hpp"
+#include "spawn.hpp"
 #include "overlay.hpp"
 #include "game.hpp"
 #include "control.hpp"
@@ -38,7 +40,7 @@ namespace oot::server {
 
         enum Cmd : u8 { Ping = 1, Read = 2, Write = 3, Status = 4, TasLoad = 5, TasPlay = 6, TasStop = 7, Pad = 8,
                        Batch = 9, Scan = 10, RecStart = 11, RecStop = 12, PlayFile = 13, Menu = 14, OverlayInfo = 15, Link = 16,
-                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21, PatternSearch = 22, Air = 23, PhysicsList = 24 };
+                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21, PatternSearch = 22, Air = 23, PhysicsList = 24, Freecam = 25, Spawn = 26 };
         enum Result : u8 { Ok = 0, BadCommand = 1, BadArgs = 2, BadAddress = 3 };
 
         s32 s_Listen = -1;
@@ -317,6 +319,27 @@ namespace oot::server {
                     memcpy(f, p + 4, 12);
                     menu::SetAir(p[0], p[1], f[0], f[1], f[2]);
                     return Reply(Ok);
+                }
+                case Freecam: {
+                    /* u8 op (0 off, 1 on, 2 move: f32 dx dy dz yaw pitch, 3 status) */
+                    if (size >= 1 && p[0] < 2) freecam::SetActive(p[0] == 1);
+                    if (size == 21 && p[0] == 2) {
+                        float f[5];
+                        memcpy(f, p + 1, 20);
+                        freecam::Move(f, f[3], f[4]);
+                    }
+                    auto d = freecam::GetDebug();
+                    return Reply(Ok, &d, sizeof(d));
+                }
+                case Spawn: {
+                    /* actor name (no terminator needed); spawned 3 units in front of Link */
+                    char name[96];
+                    u32 n = size < 95 ? size : 95;
+                    memcpy(name, p, n);
+                    name[n] = 0;
+                    float pos[3];
+                    if (!spawn::InFrontOfLink(3.0f, 0.5f, pos) || !spawn::Request(name, pos)) return Reply(BadArgs);
+                    return Reply(Ok, pos, sizeof(pos));
                 }
                 case PhysicsList: {
                     u64 a[16];
