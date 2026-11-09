@@ -96,7 +96,6 @@ namespace oot::game {
         } s_Scan;
 
         void StartScan() {
-            auto& heap = exl::util::mem_layout::s_Heap;
             s_Scan = {};
             s_Scan.active = true;
             /* Link's record has always been in 0x2160000000..0x2168000000 (PracticeROM POS_RANGES): try that first. */
