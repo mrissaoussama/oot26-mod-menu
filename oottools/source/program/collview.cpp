@@ -5,6 +5,7 @@
 #include "game.hpp"
 #include "sdfs.hpp"
 #include "terrain.hpp"
+#include "abyss.hpp"
 #include "log.hpp"
 #include <cstring>
 
@@ -238,6 +239,38 @@ namespace oot::collview {
         if (s_FloorHighlight && s_Floor.valid) {
             const float* t = s_Floor.tri;
             for (int k = 0; k < 3; k++) DrawEdge(P, t + k * 3, t + ((k + 1) % 3) * 3, terrain::PaletteBase + terrain::PaletteSize - 1);
+        }
+        /* Void-out ring: radius 8 around the remembered ground point. */
+        {
+            abyss::Anchor an;
+            if (abyss::GetAnchor(&an) && an.valid) {
+                int col = an.sideways >= abyss::VoidRadius ? 43 : an.sideways >= abyss::VoidRadius * 0.75f ? 42 : 41;
+                overlay::SetWireColor(41, 0xFF40FF40);
+                overlay::SetWireColor(42, 0xFF00E0FF);
+                overlay::SetWireColor(43, 0xFF2020FF);
+                constexpr int N = 40;
+                for (int i = 0; i < N; i++) {
+                    float a0 = 6.2831853f * i / N, a1 = 6.2831853f * (i + 1) / N;
+                    float c0 = 1, s0 = 0, c1 = 1, s1 = 0;
+                    {
+                        float x = a0, x2 = 0; while (x > 3.14159265f) x -= 6.2831853f; x2 = x * x;
+                        s0 = x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42 * (1 - x2 / 72))));
+                        c0 = 1 - x2 / 2 * (1 - x2 / 12 * (1 - x2 / 30 * (1 - x2 / 56 * (1 - x2 / 90))));
+                        x = a1; while (x > 3.14159265f) x -= 6.2831853f; x2 = x * x;
+                        s1 = x * (1 - x2 / 6 * (1 - x2 / 20 * (1 - x2 / 42 * (1 - x2 / 72))));
+                        c1 = 1 - x2 / 2 * (1 - x2 / 12 * (1 - x2 / 30 * (1 - x2 / 56 * (1 - x2 / 90))));
+                    }
+                    float p0[3] = {an.point[0] + c0 * abyss::VoidRadius, an.point[1], an.point[2] + s0 * abyss::VoidRadius};
+                    float p1[3] = {an.point[0] + c1 * abyss::VoidRadius, an.point[1], an.point[2] + s1 * abyss::VoidRadius};
+                    DrawEdge(P, p0, p1, col);
+                }
+                float up[3] = {an.point[0], an.point[1] + 2.0f, an.point[2]};
+                DrawEdge(P, an.point, up, col);
+                float xa[3] = {an.point[0] - 0.5f, an.point[1], an.point[2]}, xb[3] = {an.point[0] + 0.5f, an.point[1], an.point[2]};
+                float za[3] = {an.point[0], an.point[1], an.point[2] - 0.5f}, zb[3] = {an.point[0], an.point[1], an.point[2] + 0.5f};
+                DrawEdge(P, xa, xb, col);
+                DrawEdge(P, za, zb, col);
+            }
         }
         if (s_EdgeCount <= 0) return;
         float r2 = s_Range * s_Range, half2 = r2 * 0.25f;

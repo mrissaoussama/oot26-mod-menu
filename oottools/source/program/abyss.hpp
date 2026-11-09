@@ -14,6 +14,17 @@ namespace oot::abyss {
         bool blocked;
     };
 
+    /* The ground point the game remembers (Link's last ground, or nearest ground he is level with): voided
+       once he is VoidRadius or more sideways from it. Component [[[player+0x18]+0x270]+0x460]:
+       +0xBA0 point, +0xBBC bit 0 valid, +0x1158 3D distance, +0x115C sideways distance. */
+    constexpr float VoidRadius = 8.0f;
+    struct Anchor {
+        bool valid;
+        float point[3];
+        float sideways, distance3d;
+    };
+    bool GetAnchor(Anchor* out);
+
     void InstallHooks();
     const Event& Last();
     u32 Count();

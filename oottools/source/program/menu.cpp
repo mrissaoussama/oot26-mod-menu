@@ -537,6 +537,14 @@ namespace oot::menu {
                         else if (params::NoVoid()) nv.S("  blocks ").I(params::Found());
                         Item(row++, LinkNoVoid, nv.b, params::NoVoid() ? Green : White);
                     }
+                    {
+                        abyss::Anchor an;
+                        if (abyss::GetAnchor(&an) && an.valid) {
+                            Fmt va; va.S("void anchor ").F(an.point[0], 1).S(" ").F(an.point[1], 1).S(" ").F(an.point[2], 1)
+                                .S("  sideways ").F(an.sideways, 2).S(" / 8");
+                            overlay::Put(2, row++, va.b, an.sideways >= abyss::VoidRadius ? Red : an.sideways >= 6 ? Yellow : Green);
+                        }
+                    }
                     if (abyss::Count()) {
                         const auto& e = abyss::Last();
                         Fmt ab; ab.S("last abyss: type ").I(e.type).S(e.blocked ? " (blocked)" : "").S(" at ").F(e.pos[0], 1).S(" ").F(e.pos[1], 1).S(" ").F(e.pos[2], 1)
@@ -771,6 +779,13 @@ namespace oot::menu {
         if (li.valid && (s_Pins & PinVel)) {
             Fmt v; v.S("vel ").F(li.vel[0], 2).S(" ").F(li.vel[1], 2).S(" ").F(li.vel[2], 2).S((li.stateBits & 0x40) ? " air" : " gnd");
             line(v.b, White);
+        }
+        if (s_Pins & PinFloor) {
+            abyss::Anchor an;
+            if (abyss::GetAnchor(&an) && an.valid) {
+                Fmt va; va.S("void ").F(an.sideways, 1).S("/8 from ").F(an.point[0], 1).S(",").F(an.point[2], 1);
+                line(va.b, an.sideways >= abyss::VoidRadius ? Red : an.sideways >= 6 ? Yellow : Green);
+            }
         }
         if ((s_Pins & PinFloor) && collview::Enabled()) {
             Fmt f; f.S("floor ").S(collview::FloorText());

@@ -19,11 +19,13 @@ namespace oot::abyss {
         Event s_Last;
         u32 s_Count;
         u32 s_Blocked;
+        u64 s_Player; /* Link's player object, seen by the abyss decision each frame */
     }
 
     HOOK_DEFINE_TRAMPOLINE(DecideHook) {
         static void Callback(void* self) {
             u64 p = reinterpret_cast<u64>(self);
+            s_Player = p;
             s32 before = *reinterpret_cast<const s32*>(p + State);
             Orig(self);
             s32 after = *reinterpret_cast<const s32*>(p + State);
@@ -51,6 +53,20 @@ namespace oot::abyss {
     };
 
     void InstallHooks() { DecideHook::InstallAtOffset(Decide); }
+
+    bool GetAnchor(Anchor* out) {
+        *out = Anchor{};
+        u64 a = 0, b = 0, c = 0;
+        if (!s_Player || !mem::Read(s_Player + 0x18, a) || !mem::Read(a + 0x270, b) || !mem::Read(b + 0x460, c) ||
+            !mem::Accessible(c + 0xBA0, 0x5C0, Perm_R))
+            return false;
+        auto f = [&](u64 off) { return *reinterpret_cast<const float*>(c + off); };
+        out->valid = *reinterpret_cast<const u8*>(c + 0xBBC) & 1;
+        for (int i = 0; i < 3; i++) out->point[i] = f(0xBA0 + i * 4);
+        out->distance3d = f(0x1158);
+        out->sideways = f(0x115C);
+        return true;
+    }
     const Event& Last() { return s_Last; }
     u32 Count() { return s_Count; }
     u32 Blocked() { return s_Blocked; }
