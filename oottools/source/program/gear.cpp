@@ -106,6 +106,9 @@ namespace oot::gear {
         void Apply() {
             if (s_On) {
                 if (!s_Saved) { gamedata::GetString(StrBoots, s_SavedBoots, sizeof(s_SavedBoots)); s_Saved = true; }
+                /* Owning them matters too (PouchData.Armor_Adult_HoverBoot.StockNum, IsGet): give them through the
+                   game's pouch code with IsEquipDirect, the way a chest does, then re-apply the gear. */
+                spawn::Give(HoverBootsName, true);
                 gamedata::SetString(StrBoots, HoverBootsName);
             } else if (s_Saved) {
                 gamedata::SetString(StrBoots, s_SavedBoots);

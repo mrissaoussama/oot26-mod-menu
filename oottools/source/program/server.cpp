@@ -40,7 +40,7 @@ namespace oot::server {
 
         enum Cmd : u8 { Ping = 1, Read = 2, Write = 3, Status = 4, TasLoad = 5, TasPlay = 6, TasStop = 7, Pad = 8,
                        Batch = 9, Scan = 10, RecStart = 11, RecStop = 12, PlayFile = 13, Menu = 14, OverlayInfo = 15, Link = 16,
-                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21, PatternSearch = 22, Air = 23, PhysicsList = 24, Freecam = 25, Spawn = 26 };
+                       Teleport = 17, Physics = 18, Health = 19, Pause = 20, Step = 21, PatternSearch = 22, Air = 23, PhysicsList = 24, Freecam = 25, Spawn = 26, Toggle = 27, TickWrite = 28 };
         enum Result : u8 { Ok = 0, BadCommand = 1, BadArgs = 2, BadAddress = 3 };
 
         s32 s_Listen = -1;
@@ -330,6 +330,17 @@ namespace oot::server {
                     }
                     auto d = freecam::GetDebug();
                     return Reply(Ok, &d, sizeof(d));
+                }
+                case Toggle: {
+                    if (size != 2) return Reply(BadArgs);
+                    menu::SetToggle(p[0], p[1] != 0);
+                    return Reply(Ok);
+                }
+                case TickWrite: {
+                    /* u64 addr, u32 value, u32 frames (several entries allowed) */
+                    if (size == 0 || size % 16) return Reply(BadArgs);
+                    for (u32 i = 0; i < size; i += 16) menu::TickWrite(Get<u64>(p + i), Get<u32>(p + i + 8), Get<u32>(p + i + 12));
+                    return Reply(Ok);
                 }
                 case Spawn: {
                     /* actor name (no terminator needed); spawned 3 units in front of Link */

@@ -275,11 +275,20 @@ namespace oot::game {
         bool inAir = (li.stateBits & 0x40) && (s_Arc || s_Hovering || now - s_LastAirTick < 19200000ull / 5);
         bool jumpEdge = (buttons & pad::X) && !(prevButtons & pad::X);
         if (s.airJump && inAir && jumpEdge && FindPhysics(false)) {
-            for (int i = 0; i < s_PhysCount; i++) s_Y0[i] = reinterpret_cast<const double*>(s_Phys[i])[1];
-            s_T0 = now;
-            s_Arc = true;
+            /* Air jump v3: give Link the take-off speed the way the game's own jump does. The live records
+               (about 0.585 above Link) carry this frame's vertical speed at +0x2C and next frame's at +0x44;
+               the game keeps integrating from there, with its own gravity and collision. */
+            int n = 0;
+            for (int i = 0; i < s_PhysCount; i++) {
+                auto d = reinterpret_cast<const double*>(s_Phys[i]);
+                double off = d[1] - li.pos[1];
+                if (off < 0.56 || off > 0.61 || !mem::Accessible(s_Phys[i] + 0x2C, 0x1C, Perm_Rw)) continue;
+                *reinterpret_cast<float*>(s_Phys[i] + 0x2C) = s.launchSpeed;
+                *reinterpret_cast<float*>(s_Phys[i] + 0x44) = s.launchSpeed;
+                n++;
+            }
             s_Hovering = false;
-            Line l; l << "[oottools] air jump start, records "; l.Dec(s_PhysCount);
+            Line l; l << "[oottools] air jump (speed) on "; l.Dec(n) << " records";
         } else if (s.airJump && jumpEdge && (li.stateBits & 0x40) && !inAir) {
             Line l; l << "[oottools] air jump ignored: not moving vertically";
         } else if (s.airJump && jumpEdge && inAir) {

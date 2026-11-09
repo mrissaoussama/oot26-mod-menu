@@ -17,6 +17,7 @@
 #include "travel.hpp"
 #include "params.hpp"
 #include "gear.hpp"
+#include "mem.hpp"
 #include <cstring>
 
 namespace oot::menu {
@@ -800,7 +801,28 @@ namespace oot::menu {
 
     bool IsOpen() { return s_Open; }
 
+    namespace {
+        struct TickW { u64 addr; u32 value, frames; };
+        TickW s_TickW[8];
+    }
+
+    bool TickWrite(u64 addr, u32 value, u32 frames) {
+        for (auto& t : s_TickW) if (!t.frames) { t = TickW{addr, value, frames}; return true; }
+        return false;
+    }
+
+    void SetToggle(int which, bool on) {
+        if (which == 0) gear::SetHoverBoots(on);
+        else if (which == 1) s_Air.hover = on;
+        else if (which == 2) params::SetNoVoid(on);
+    }
+
     void GameTick() {
+        for (auto& t : s_TickW) {
+            if (!t.frames) continue;
+            if (mem::Accessible(t.addr, 4, Perm_Rw)) *reinterpret_cast<u32*>(t.addr) = t.value;
+            t.frames--;
+        }
         if (s_Open) { s_AirPrev = 0; return; }
         auto eff = pad::Effective();
         game::MoonJump(s_MoonJump && (eff.buttons & pad::X), 6.0);
