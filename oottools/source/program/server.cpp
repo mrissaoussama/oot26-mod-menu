@@ -360,6 +360,16 @@ namespace oot::server {
                         return Reply(Ok);
                     }
                     if (p[0] == 1) { voidmap::Stop(); return Reply(Ok); }
+                    if (p[0] == 3 && size == 5) {
+                        /* u32 first: u32 total, u32 count, then count x (s16 x, y, z, pad) */
+                        u32 total = voidmap::VoxelCount(), first = Get<u32>(p + 1);
+                        constexpr u32 FitV = (TxSize - 32) / sizeof(voidmap::Voxel);
+                        u32 count = first < total ? (total - first < FitV ? total - first : FitV) : 0;
+                        static u8 vout[8 + FitV * sizeof(voidmap::Voxel)];
+                        memcpy(vout, &total, 4); memcpy(vout + 4, &count, 4);
+                        if (count) memcpy(vout + 8, voidmap::Voxels() + first, count * sizeof(voidmap::Voxel));
+                        return Reply(Ok, vout, 8 + count * u32(sizeof(voidmap::Voxel)));
+                    }
                     if (p[0] != 2 || size != 5) return Reply(BadArgs);
                     struct Head { u32 status, done, total, side; float center[3]; float half, step; u32 count; } h{};
                     h.status = u32(voidmap::GetStatus()); h.done = voidmap::Done(); h.total = voidmap::Total();

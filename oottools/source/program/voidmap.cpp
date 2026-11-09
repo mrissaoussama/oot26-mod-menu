@@ -37,6 +37,29 @@ namespace oot::voidmap {
         float s_Best3, s_BestSide, s_BestHit[3];
         bool s_Any;
 
+        /* Open addressing set of hit cubes, keyed by the packed cell; s_Voxels keeps them in hit order. */
+        constexpr u32 TableSize = MaxVoxels * 2;
+        u64 s_Table[TableSize];
+        Voxel s_Voxels[MaxVoxels];
+        std::atomic<u32> s_VoxelCount{0};
+
+        void AddVoxel(const float h[3], const float d[3]) {
+            u32 n = s_VoxelCount.load();
+            if (n >= MaxVoxels) return;
+            s32 c[3];
+            for (int k = 0; k < 3; k++) c[k] = s32(floorf(h[k] + d[k] * 0.05f));
+            for (int k = 0; k < 3; k++) if (c[k] < -32000 || c[k] > 32000) return;
+            u64 key = (u64(u16(c[0])) | u64(u16(c[1])) << 16 | u64(u16(c[2])) << 32) + 1;
+            u32 i = u32((key * 0x9E3779B97F4A7C15ull) >> 47) & (TableSize - 1);
+            while (s_Table[i]) {
+                if (s_Table[i] == key) return;
+                i = (i + 1) & (TableSize - 1);
+            }
+            s_Table[i] = key;
+            s_Voxels[n] = Voxel{s16(c[0]), s16(c[1]), s16(c[2]), 0};
+            s_VoxelCount.store(n + 1);
+        }
+
         void MakeDirs() {
             for (int i = 0; i < Rays; i++) {
                 float y = 1.0f - float(2 * i + 1) / 64.0f;
@@ -99,6 +122,8 @@ namespace oot::voidmap {
                 s_Side = side > MaxSide ? MaxSide : side;
                 s_Total = s_Side * s_Side;
                 s_Done.store(0);
+                s_VoxelCount.store(0);
+                memset(s_Table, 0, sizeof(s_Table));
                 s_Sample = 0;
                 BeginSample();
                 s_Status = Status::Running;
@@ -112,6 +137,7 @@ namespace oot::voidmap {
             float p[3] = {x0 + float(s_Sample % s_Side) * s_Grid.step, s_Grid.center[1], z0 + float(s_Sample / s_Side) * s_Grid.step};
             float h[3];
             if (Cast(p, s_Dir[s_Ray], h)) {
+                AddVoxel(h, s_Dir[s_Ray]);
                 float dx = h[0] - p[0], dy = h[1] - p[1], dz = h[2] - p[2];
                 float d3 = dx * dx + dy * dy + dz * dz;
                 if (d3 < s_Best3) {
@@ -135,6 +161,9 @@ namespace oot::voidmap {
             Line l; l << "[oottools] void map done";
         }
     }
+
+    u32 VoxelCount() { return s_VoxelCount.load(); }
+    const Voxel* Voxels() { return s_Voxels; }
 
     Status GetStatus() { return s_Status; }
     u32 Done() { return s_Done.load(); }

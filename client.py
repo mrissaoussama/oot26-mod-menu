@@ -214,6 +214,15 @@ class Game:
                 samples.append((v[0:3], v[3], v[4], v[5:8]))
             if not count or len(samples) >= done: return head, samples
 
+    def void_map_voxels(self):
+        """Solid 1-unit cubes the void map's rays hit, as (x, y, z) cell corners."""
+        out = []
+        while True:
+            b = self.call('void_map', struct.pack('<BI', 3, len(out)))
+            total, count = struct.unpack_from('<II', b)
+            out += [struct.unpack_from('<3h', b, 8 + 8 * i) for i in range(count)]
+            if not count or len(out) >= total: return out
+
     def tickwrite(self, entries):
         """entries: [(addr, u32 value, frames)], written on the game thread every game frame."""
         self.call('tickwrite', b''.join(struct.pack('<QII', a, v, n) for a, v, n in entries))

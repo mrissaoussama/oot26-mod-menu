@@ -25,6 +25,13 @@ namespace oot::voidmap {
     /* Once per game frame (menu::GameTick). */
     void Tick();
 
+    /* Solid cubes the rays hit (the probe sees a grid of 1-unit cubes, not the collision triangles): the cell
+       just past each hit face, every ray of the scan, without duplicates. */
+    struct Voxel { s16 x, y, z, pad; };
+    constexpr u32 MaxVoxels = 1u << 15;
+    u32 VoxelCount();
+    const Voxel* Voxels();
+
     Status GetStatus();
     u32 Done();
     u32 Total();
