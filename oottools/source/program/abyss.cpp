@@ -69,6 +69,9 @@ namespace oot::abyss {
         for (int i = 0; i < 3; i++) out->point[i] = f(0xBA0 + i * 4);
         out->distance3d = f(0x1158);
         out->sideways = f(0x115C);
+        out->skip37c = *reinterpret_cast<const u8*>(c + 0x37C) & 1;
+        if (mem::Accessible(s_Player + 0x7E8, 4, Perm_R)) out->state7e8 = *reinterpret_cast<const s32*>(s_Player + 0x7E8);
+        if (mem::Accessible(s_Player + 0x1C54, 1, Perm_R)) out->skip1c54 = *reinterpret_cast<const u8*>(s_Player + 0x1C54) & 1;
         return true;
     }
     void Track() {

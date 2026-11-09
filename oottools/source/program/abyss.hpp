@@ -22,6 +22,10 @@ namespace oot::abyss {
         bool valid;
         float point[3];
         float sideways, distance3d;
+        /* States that switch the void check off (main+0x5f9c3x, main+0x82c634): any of these set = no void. */
+        bool skip1c54;   /* [player+0x1C54] bit 0 */
+        bool skip37c;    /* [component+0x37C] bit 0 */
+        s32 state7e8;    /* [player+0x7E8], 2 = abyss ignored by the decider */
     };
     bool GetAnchor(Anchor* out);
 

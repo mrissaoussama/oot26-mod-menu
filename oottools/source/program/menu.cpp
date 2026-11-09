@@ -550,6 +550,9 @@ namespace oot::menu {
                             terrain::Describe(fl, desc, sizeof(desc));
                             Fmt sf; sf.S("  ground at anchor: ").S(desc);
                             overlay::Put(2, row++, sf.b, Gray);
+                            bool off = an.skip1c54 || an.skip37c || an.state7e8 == 2;
+                            Fmt sk; sk.S("  void check: ").S(off ? "OFF" : "on").S("  [1c54 ").I(an.skip1c54).S("] [37c ").I(an.skip37c).S("] [7e8 ").I(an.state7e8).S("]");
+                            overlay::Put(2, row++, sk.b, off ? Green : Gray);
                         }
                     }
                     if (abyss::Count()) {
