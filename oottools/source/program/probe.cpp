@@ -52,8 +52,26 @@ namespace oot::probe {
         }
     };
 
+    /* main+0xf220: 4 register arguments, 103 callers, also used next to the "ActorMgr" label at main+0x372c44. */
+    HOOK_DEFINE_TRAMPOLINE(RequestHook) {
+        static u64 Callback(u64 a0, u64 a1, u64 a2, u64 a3) {
+            u64 r = Orig(a0, a1, a2, a3);
+            static int s_Count;
+            if (s_Count < 60) {
+                s_Count++;
+                u64 m = mem::MainBase();
+                Line l; l << "[oottools] req#"; l.Dec(s_Count) << " lr main+"; l.Hex(reinterpret_cast<u64>(__builtin_return_address(0)) - m);
+                l << " ret "; l.Hex(r);
+                u64 regs[4] = {a0, a1, a2, a3};
+                for (int i = 0; i < 4; i++) { l << " x"; l.Dec(i) << "="; Describe(l, regs[i]); }
+            }
+            return r;
+        }
+    };
+
     void Install() {
         CreateRequestHook::InstallAtOffset(0x2c2b220);
+        RequestHook::InstallAtOffset(0xf220);
     }
 
 }
