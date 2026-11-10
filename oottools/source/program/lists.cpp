@@ -88,6 +88,10 @@ namespace oot::lists {
         u32 s_Filtered[4][MaxItems];
         int s_FilteredCount[4];
 
+        /* Where A spawns: 0 three units in front of Link, 1 three above him, 2 three below him (right stick click). */
+        int s_SpawnPlace;
+        constexpr const char* SpawnPlaces[] = {"front", "3 above", "3 below"};
+
         /* Spawner data: sd:/oottools/actors.txt "name|english|category". */
         constexpr u64 SpawnFileSize = 512 << 10;
         char s_SpawnFile[SpawnFileSize];
@@ -373,11 +377,14 @@ namespace oot::lists {
             case Kind::Spawner:
                 if (Pressed(now, prev, pad::Minus)) { st.category = (st.category + 1) % SpawnCategoryCount; st.dirty = true; }
                 if (Pressed(now, prev, pad::Y)) { Fmt f; f.S("restored ").I(actors::RestoreDrops()).S(" drop slots"); SetStatus(f.b); }
+                if (Pressed(now, prev, pad::RS)) { s_SpawnPlace = (s_SpawnPlace + 1) % 3; Fmt f; f.S("spawn ").S(SpawnPlaces[s_SpawnPlace]); SetStatus(f.b); }
                 if (item >= 0 && Pressed(now, prev, pad::A)) {
                     char name[64];
                     Field(s_SpawnFile + s_SpawnLine[item], 0, name, sizeof(name));
                     float pos[3];
-                    if (!spawn::InFrontOfLink(3.0f, 0.5f, pos)) SetStatus("Link not found");
+                    bool ok = s_SpawnPlace == 0 ? spawn::InFrontOfLink(3.0f, 0.5f, pos)
+                                                : spawn::InFrontOfLink(0.0f, s_SpawnPlace == 1 ? 3.0f : -3.0f, pos);
+                    if (!ok) SetStatus("Link not found");
                     else { Fmt f; f.S(spawn::Request(name, pos) ? "spawning " : "spawn queue full: ").S(name); SetStatus(f.b); }
                 }
                 if (item >= 0 && (Pressed(now, prev, pad::R) || Pressed(now, prev, pad::L))) {
@@ -445,7 +452,7 @@ namespace oot::lists {
         Fmt title;
         switch (k) {
             case Kind::Actors: title.S("Actors"); if (actors::ScanPercent() >= 0) title.S(" (scan ").I(actors::ScanPercent()).S("%)"); if (s_ShowSystem) title.S(" all"); break;
-            case Kind::Spawner: title.S("Spawner [").S(SpawnCategories[st.category]).S("] drops ").I(actors::DropCount()); break;
+            case Kind::Spawner: title.S("Spawner [").S(SpawnCategories[st.category]).S("] at ").S(SpawnPlaces[s_SpawnPlace]).S("  drops ").I(actors::DropCount()); break;
             case Kind::Flags:
                 title.S("Flags [").S(FlagCategories[st.category]).S("]");
                 if (s_ChangedOnly) title.S(" changed");
@@ -498,7 +505,7 @@ namespace oot::lists {
         Fmt help;
         switch (k) {
             case Kind::Actors: help.S("A go X del Y frz R scan - sys + find"); break;
-            case Kind::Spawner: help.S("A spawn  X pot drops  Y restore  R give item  L remove item  - category  + find"); break;
+            case Kind::Spawner: help.S("A spawn  RS front/above/below  X pot drops  Y restore  R give  L remove  - category  + find"); break;
             case Kind::Flags: help.S("A toggle/+1 Y -1 X changes - type R named + find"); break;
             case Kind::Travel: help.S("A travel (menu closes, Link enters the nearest exit)  Y cancel  + find"); break;
         }

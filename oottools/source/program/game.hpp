@@ -27,7 +27,7 @@ namespace oot::game {
     bool ReadHealth(s32* hp, s32* max);
     bool RefillHealth();
 
-    /* Physics position records (doubles x, y + 0.585, z), checked against Link's position before every use.
+    /* Physics position records (doubles x, y + 0.585 child / 0.84 adult, z), checked against Link's position before every use.
        When they are missing a background heap scan starts (PhysicsScanStep) and 0 is returned until it ends. */
     int FindPhysics(bool force);
     int PhysicsCount();

@@ -11,7 +11,9 @@ namespace oot::game {
             {0x4E371D0, 0x480}, {0x4E94858, 0x2E0}, {0x4E935B8, 0xEF8}, {0x4E94860, 0x328}, {0x4E94368, 0xD70},
         };
 
-        constexpr double PhysYOffset = 0.585;
+        /* Height of Link's physics record above his drawn position: 0.585 child, 0.84 adult (measured). */
+        constexpr double PhysYChild = 0.585, PhysYAdult = 0.84;
+        bool MoverOffset(double off) { return (off > 0.575 && off < 0.595) || (off > 0.83 && off < 0.85); }
         constexpr int MaxPhys = 16;
         u64 s_Phys[MaxPhys];
         int s_PhysCount;
@@ -21,7 +23,8 @@ namespace oot::game {
         bool PhysMatches(u64 a, const float pos[3], double tol) {
             if (!mem::Accessible(a, 24, Perm_Rw)) return false;
             auto d = reinterpret_cast<const double*>(a);
-            return Near(d[0], pos[0], tol) && Near(d[1], pos[1] + PhysYOffset, tol) && Near(d[2], pos[2], tol);
+            return Near(d[0], pos[0], tol) && (Near(d[1], pos[1] + PhysYChild, tol) || Near(d[1], pos[1] + PhysYAdult, tol)) &&
+                   Near(d[2], pos[2], tol);
         }
 
         u64 HealthBlock() {
@@ -120,7 +123,8 @@ namespace oot::game {
         LinkInfo li = ReadLink();
         if (!li.valid) return;
         double lo = li.pos[0] - 0.05, hi = li.pos[0] + 0.05;
-        double ylo = li.pos[1] + PhysYOffset - 0.05, yhi = li.pos[1] + PhysYOffset + 0.05;
+        double ylo = li.pos[1] + PhysYChild - 0.05, yhi = li.pos[1] + PhysYChild + 0.05;
+        double ylo2 = li.pos[1] + PhysYAdult - 0.05, yhi2 = li.pos[1] + PhysYAdult + 0.05;
         double zlo = li.pos[2] - 0.05, zhi = li.pos[2] + 0.05;
         while (budget && s_Scan.addr < s_Scan.end && s_Scan.n < MaxPhys) {
             if (s_Scan.addr >= s_Scan.regionEnd) {
@@ -139,7 +143,8 @@ namespace oot::game {
                 double x = *reinterpret_cast<const double*>(a);
                 if (x >= lo && x <= hi) {
                     auto d = reinterpret_cast<const double*>(a);
-                    if (d[1] >= ylo && d[1] <= yhi && d[2] >= zlo && d[2] <= zhi && s_Scan.n < MaxPhys) s_Scan.found[s_Scan.n++] = a;
+                    bool yok = (d[1] >= ylo && d[1] <= yhi) || (d[1] >= ylo2 && d[1] <= yhi2);
+                    if (yok && d[2] >= zlo && d[2] <= zhi && s_Scan.n < MaxPhys) s_Scan.found[s_Scan.n++] = a;
                 }
             }
             u64 done = a - s_Scan.addr;
@@ -155,7 +160,7 @@ namespace oot::game {
             LinkInfo li = ReadLink();
             for (int i = 0; i < s_Scan.n && li.valid; i++) {
                 double off = reinterpret_cast<const double*>(s_Scan.found[i])[1] - li.pos[1];
-                if (off > 0.575 && off < 0.595) haveMover = true;
+                if (MoverOffset(off)) haveMover = true;
             }
         }
         if (s_Scan.narrow && s_Scan.addr >= s_Scan.end && !haveMover) {
@@ -264,14 +269,14 @@ namespace oot::game {
     }
 
     namespace {
-        /* Records that follow Link: about 0.585 above his drawn position. Others hold stale copies, and
+        /* Records that follow Link: about 0.585 (child) / 0.84 (adult) above his drawn position. Others hold stale copies, and
            writing heights into those once put Link under the floor. */
         int LiveRecords(const LinkInfo& li, u64* out) {
             int n = 0;
             for (int i = 0; i < s_PhysCount; i++) {
                 if (!mem::Accessible(s_Phys[i], 0x48, Perm_Rw)) continue;
                 double off = reinterpret_cast<const double*>(s_Phys[i])[1] - li.pos[1];
-                if (off > 0.575 && off < 0.595) out[n++] = s_Phys[i];
+                if (MoverOffset(off)) out[n++] = s_Phys[i];
             }
             return n;
         }
