@@ -21,6 +21,7 @@
 #include "anchorprobe.hpp"
 #include "voidmap.hpp"
 #include "enemyhp.hpp"
+#include "slingshot.hpp"
 #include "mem.hpp"
 #include <cstring>
 
@@ -75,7 +76,7 @@ namespace oot::menu {
         bool s_SlotUsed[Slots];
 
         /* Link page items. */
-        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkRescan, LinkItems };
+        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkSling, LinkRescan, LinkItems };
         Page s_Page = Page::Main;
         int s_Cursor;
         int s_PageCursor[16];
@@ -430,6 +431,9 @@ namespace oot::menu {
                         else enemyhp::SetEnabled(false);
                         SetStatus(enemyhp::Enabled() ? "enemy HP shown above enemies (current/max, refreshes every 30 frames)" : "enemy HP off");
                         SaveSettings();
+                    } else if (s_Cursor == LinkSling) {
+                        slingshot::SetEnabled(!slingshot::Enabled());
+                        SetStatus(slingshot::Enabled() ? "slingshot light arrows on: scanning; then die + Continue so Link rebuilds his projectiles" : "slingshot light arrows off (restored)");
                     } else if (s_Cursor == LinkRescan) {
                         game::FindPhysics(true);
                         SetStatus("physics scan started");
@@ -569,6 +573,13 @@ namespace oot::menu {
                         if (enemyhp::Enabled()) eh.S("ON, range ").I(int(enemyhp::Range())).S("  (").I(enemyhp::Count()).S(" near)");
                         else eh.S("off");
                         Item(row++, LinkEnemyHp, eh.b, enemyhp::Enabled() ? Green : White);
+                    }
+                    {
+                        Fmt sl; sl.S("Slingshot fires light arrows (test): ");
+                        if (!slingshot::Enabled()) sl.S("off");
+                        else if (slingshot::ScanPercent() >= 0) sl.S("scanning ").I(slingshot::ScanPercent()).S("%");
+                        else sl.S("ON, paths ").I(slingshot::Paths()).S(", hit ").I(slingshot::Entries());
+                        Item(row++, LinkSling, sl.b, slingshot::Enabled() ? Green : White);
                     }
                     {
                         abyss::Anchor an;
@@ -926,6 +937,7 @@ namespace oot::menu {
         abyss::Track();
         voidmap::Tick();
         enemyhp::Tick();
+        slingshot::OnFrame();
         for (auto& t : s_TickW) {
             if (!t.frames) continue;
             if (mem::Accessible(t.addr, 4, Perm_Rw)) *reinterpret_cast<u32*>(t.addr) = t.value;
