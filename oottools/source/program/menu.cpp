@@ -341,7 +341,7 @@ namespace oot::menu {
                         collview::SetFillStride(collview::FillStride() >= 12 ? 3 : collview::FillStride() + 3);
                     } else if (s_Cursor == SurfProbe) {
                         terrain::SetProbeView(!terrain::ProbeView());
-                        SetStatus(terrain::ProbeView() ? "probe view: green = void point follows Link there, red = invisible to it (needs View on)" : "probe view off");
+                        SetStatus(terrain::ProbeView() ? "probe view: green = void point follows Link there, yellow = partly, red = invisible to it (needs View on)" : "probe view off");
                     } else terrain::SetMask(terrain::Mask() ^ (1u << (s_Cursor - SurfCat0)));
                     SaveSettings();
                     break;

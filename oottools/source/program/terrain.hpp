@@ -39,9 +39,9 @@ namespace oot::terrain {
     /* "Grass (Moss) [Slip, Abyss]" */
     void Describe(const Floor& f, char* out, int size);
 
-    /* Void probe view: each loaded triangle gets a status from the probe's own ray cast in along its normal
-       (voidmap.cpp). Fill then colours surfaces by it instead of by type: green the probe sees a cube at the
-       surface (the void point follows Link there), yellow a cube 1 to 2.5 away, red not seen, grey not tested. */
+    /* Void probe view: each loaded triangle gets a status from the probe's own ray cast in along its normal at 4
+       points (voidmap.cpp). Fill then colours surfaces by it instead of by type: green the probe sees a cube at all
+       4 (the void point follows Link there), yellow at some, red at none, grey not tested. */
     enum ProbeStatus : u8 { ProbeUntested, ProbeSeen, ProbeNear, ProbeUnseen };
     constexpr int ProbeGreen = 41, ProbeYellow = 42, ProbeRed = 43, ProbeGrey = 45;
     void SetProbeView(bool on);

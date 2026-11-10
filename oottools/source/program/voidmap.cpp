@@ -138,22 +138,17 @@ namespace oot::voidmap {
             s_LiveSample = -1;
         }
 
-        /* Surface test for the probe view: the probe's ray cast in along the triangle's normal from 1.5 out, from
-           both sides; the cube face nearest the surface decides. */
-        constexpr int SurfacePerFrame = 96;
+        /* Surface test for the probe view: the probe's ray cast in along the triangle's normal from 1.5 out on the
+           front side only (where Link is), at the centroid and 2/3 of the way to each corner. A sample counts when
+           the hit is within 1.1 of the surface. */
+        constexpr int SurfacePerFrame = 48;
 
-        float SurfaceGap(const float c[3], const float n[3]) {
-            float best = 1e9f;
-            for (int side = 0; side < 2; side++) {
-                float s = side ? -1.0f : 1.0f;
-                float o[3] = {c[0] + n[0] * 1.5f * s, c[1] + n[1] * 1.5f * s, c[2] + n[2] * 1.5f * s};
-                float d[3] = {-n[0] * s, -n[1] * s, -n[2] * s}, h[3];
-                if (!Cast(o, d, h, 4.0f)) continue;
-                float dx = h[0] - o[0], dy = h[1] - o[1], dz = h[2] - o[2];
-                float gap = fabsf(sqrtf(dx * dx + dy * dy + dz * dz) - 1.5f);
-                if (gap < best) best = gap;
-            }
-            return best;
+        bool SurfaceHit(const float c[3], const float n[3]) {
+            float o[3] = {c[0] + n[0] * 1.5f, c[1] + n[1] * 1.5f, c[2] + n[2] * 1.5f};
+            float d[3] = {-n[0], -n[1], -n[2]}, h[3];
+            if (!Cast(o, d, h, 4.0f)) return false;
+            float dx = h[0] - o[0], dy = h[1] - o[1], dz = h[2] - o[2];
+            return fabsf(sqrtf(dx * dx + dy * dy + dz * dz) - 1.5f) <= 1.1f;
         }
 
         void SurfaceTick() {
@@ -170,8 +165,13 @@ namespace oot::voidmap {
                 if (len < 1e-6f) { terrain::SetProbe(idx, terrain::ProbeUnseen); continue; }
                 for (int i = 0; i < 3; i++) n[i] /= len;
                 float c[3] = {(v[0] + v[3] + v[6]) / 3, (v[1] + v[4] + v[7]) / 3, (v[2] + v[5] + v[8]) / 3};
-                float gap = SurfaceGap(c, n);
-                terrain::SetProbe(idx, gap <= 1.1f ? terrain::ProbeSeen : gap <= 2.5f ? terrain::ProbeNear : terrain::ProbeUnseen);
+                int hits = SurfaceHit(c, n);
+                for (int corner = 0; corner < 3; corner++) {
+                    float p[3];
+                    for (int i = 0; i < 3; i++) p[i] = c[i] + (v[corner * 3 + i] - c[i]) * (2.0f / 3.0f);
+                    hits += SurfaceHit(p, n);
+                }
+                terrain::SetProbe(idx, hits == 4 ? terrain::ProbeSeen : hits ? terrain::ProbeNear : terrain::ProbeUnseen);
             }
         }
 
