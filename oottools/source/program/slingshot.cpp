@@ -2,6 +2,7 @@
 #include "gamedata.hpp"
 #include "mem.hpp"
 #include "log.hpp"
+#include <lib/patch/code_patcher.hpp>
 #include <cstring>
 
 namespace oot::slingshot {
@@ -16,6 +17,12 @@ namespace oot::slingshot {
         constexpr const char Tail[] = "Shootable_DekuSeed.engine__actor__ActorParam.gyml";
         constexpr int SeedLen = sizeof(Seed);  /* with the terminator */
         constexpr int MaxPaths = 8, MaxEntries = 4;
+        /* main+0x2e001a0 fills the settings of a shot; at +0x37c it reads the shooter's arrow type
+           ([[[x20+0x18]+0x270]+0x358]+0x804, types 1/2/6 need magic) into w20 and stores it as ShootableArrow_ArrowType.
+           Replaced by mov w20, #6 (Light) while on. */
+        constexpr u64 ArrowTypeLoad = 0x2e0051c;
+        constexpr u32 LoadInst = 0xB9480514;   /* ldr w20, [x8, #0x804] */
+        constexpr u32 LightInst = 0x528000D4;  /* mov w20, #6 */
 
         struct Entry { u64 addr; u8 orig[0x108]; };
 
@@ -114,6 +121,17 @@ namespace oot::slingshot {
             gamedata::SetString(StrEquipArrow, "Item_Arrow_Light");
         }
 
+        void PatchCode(u32 inst) {
+            u64 ro = mem::MainBase() + ArrowTypeLoad;
+            if (*reinterpret_cast<const u32*>(ro) != LoadInst && *reinterpret_cast<const u32*>(ro) != LightInst) {
+                Line l; l << "[oottools] slingshot: unexpected instruction, code patch skipped";
+                return;
+            }
+            exl::patch::CodePatcher p(ArrowTypeLoad);
+            p.Write<u32>(inst);
+            asm volatile("dc cvau, %0; dsb ish; ic ivau, %0; dsb ish; isb" :: "r"(ro) : "memory");
+        }
+
         void Restore() {
             for (int i = 0; i < s_PathCount; i++) {
                 u64 s = s_Paths[i];
@@ -138,8 +156,10 @@ namespace oot::slingshot {
             s_Scan.active = true;
             s_Scan.addr = Lo;
             SetArrow();
+            PatchCode(LightInst);
         } else {
             s_Scan.active = false;
+            PatchCode(LoadInst);
             Restore();
         }
     }
