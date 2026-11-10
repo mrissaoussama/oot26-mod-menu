@@ -24,6 +24,7 @@
 #include "enemyhp.hpp"
 #include "slingshot.hpp"
 #include "lightreact.hpp"
+#include "inventory.hpp"
 #include "mem.hpp"
 #include <cstring>
 
@@ -38,7 +39,7 @@ namespace oot::menu {
         int s_Combo;
         u64 OpenCombo() { return Combos[s_Combo].hold | pad::Down; }
 
-        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces, Travel };
+        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces, Travel, Inventory };
 
         bool s_Open;
         bool s_PendingRecord;
@@ -138,7 +139,8 @@ namespace oot::menu {
 
         int ItemCount() {
             switch (s_Page) {
-                case Page::Main: return 11;
+                case Page::Main: return 12;
+                case Page::Inventory: return inventory::Count();
                 case Page::View: return ViewItems;
                 case Page::ViewZones: return collview::KindCount;
                 case Page::ViewSurfaces: return SurfItems;
@@ -330,6 +332,7 @@ namespace oot::menu {
                     else if (s_Cursor == 7) Enter(Page::Travel);
                     else if (s_Cursor == 8) Enter(Page::Watches);
                     else if (s_Cursor == 9) Enter(Page::Settings);
+                    else if (s_Cursor == 10) Enter(Page::Inventory);
                     else Toggle();
                     break;
                 case Page::Tas:
@@ -507,6 +510,9 @@ namespace oot::menu {
                     }
                     break;
                 }
+                case Page::Inventory:
+                    SetStatus(inventory::Activate(s_Cursor));
+                    break;
                 default: break;
             }
         }
@@ -602,7 +608,8 @@ namespace oot::menu {
                     Item(row++, 7, "Travel (any map / spawn point)");
                     Item(row++, 8, "Watches");
                     Item(row++, 9, "Settings");
-                    Item(row++, 10, "Close");
+                    Item(row++, 10, "Inventory (give items, upgrades, songs, quest items)");
+                    Item(row++, 11, "Close");
                     break;
                 case Page::Link: {
                     overlay::Put(1, row++, "Link", Yellow);
@@ -813,6 +820,10 @@ namespace oot::menu {
                     }
                     break;
                 }
+                case Page::Inventory:
+                    overlay::Put(1, row++, "Inventory  (A gives / takes away; save in game to keep)", Yellow);
+                    inventory::Draw(row, s_Cursor, 22);
+                    break;
                 case Page::Settings: {
                     overlay::Put(1, row++, "Settings  (A toggles, HUD shows when the menu is closed)", Yellow);
                     static const char* corners[] = {"top left", "top right", "bottom left", "bottom right"};
@@ -1022,6 +1033,7 @@ namespace oot::menu {
         voidmap::Tick();
         enemyhp::Tick();
         slingshot::OnFrame();
+        inventory::Tick();
         for (auto& t : s_TickW) {
             if (!t.frames) continue;
             if (mem::Accessible(t.addr, 4, Perm_Rw)) *reinterpret_cast<u32*>(t.addr) = t.value;
