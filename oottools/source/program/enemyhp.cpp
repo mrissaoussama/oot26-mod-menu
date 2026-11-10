@@ -66,6 +66,9 @@ namespace oot::enemyhp {
                 u64 vt = 0;
                 if (!mem::Read(hp, vt) || vt != M + HpVt || !mem::Accessible(hp + 8, 4, Perm_R)) continue;
                 if (!mem::Accessible(mx, 12, Perm_R)) mx = 0;
+                /* Max 100 = the default of a life component whose actor defines no HP (Zelda, spider webs): only
+                   Enemy_* actors keep it. */
+                if (mx && At<s32>(mx + 8) == 100 && memcmp(reinterpret_cast<const void*>(At<u64>(a + NamePtr)), "Enemy_", 6)) continue;
                 /* Keep the nearest Max: replace the farthest when full. */
                 int slot = n;
                 if (n == Max) {
