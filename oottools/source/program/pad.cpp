@@ -1,6 +1,7 @@
 #include "pad.hpp"
 #include "log.hpp"
 #include "sdfs.hpp"
+#include "mem.hpp"
 #include <atomic>
 
 namespace nn::hid {
@@ -35,6 +36,22 @@ namespace oot::pad {
         std::atomic<bool> s_Blocked{false};
         std::atomic<u32> s_Nudge{0};
         std::atomic<u32> s_StartDelay{0};
+
+        /* TAS frames are game logic frames: the game's frame counter (main+0x4E84BA0, PracticeROM frame_counter)
+           counts its updates, so lag, dropped or repeated presents and pauses don't shift the inputs. A TAS frame
+           is chosen when the game reads the controller. Without the counter, presented frames are counted. */
+        constexpr u64 GameFrameCounter = 0x4E84BA0;
+        std::atomic<bool> s_GameClock{false};
+        std::atomic<u32> s_StartGF{0};
+        std::atomic<bool> s_RecGameClock{false};
+        u32 s_RecStartGF, s_RecLastGF;
+
+        bool ReadGameFrame(u32* out) {
+            u64 a = mem::MainBase() + GameFrameCounter;
+            if (!mem::Accessible(a, 4, Perm_R)) return false;
+            *out = *reinterpret_cast<const volatile u32*>(a);
+            return true;
+        }
 
         std::atomic<u64> s_ComboHold{0};
         constexpr u64 Dpad = (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15);
@@ -124,6 +141,15 @@ namespace oot::pad {
             s_CurrentIndex.store(next, std::memory_order_release);
         }
 
+        /* The input for TAS frame f (neutral when the script has no line for it). */
+        void Select(u32 f) {
+            while (s_Cursor < s_Count && s_Entries[s_Cursor].frame < f) s_Cursor++;
+            Entry e{f, 0, 0, 0, 0, 0};
+            if (s_Cursor < s_Count && s_Entries[s_Cursor].frame == f) e = s_Entries[s_Cursor];
+            s_Frame.store(f);
+            SetCurrent(e);
+        }
+
         /* Parsing helpers. */
         bool IsSpace(char c) { return c == ' ' || c == '\t' || c == '\r'; }
 
@@ -156,6 +182,24 @@ namespace oot::pad {
                 int keep = n < MaxStates ? n : MaxStates;
                 for (int i = 0; i < keep; i++) s_LastReal[i] = states[i];
                 s_LastRealCount.store(keep);
+                u32 gf = 0;
+                bool haveGF = ReadGameFrame(&gf);
+                /* Recording: one line per game frame, the real input of its first read. */
+                if (s_Recording.load() && !s_RecPaused.load() && s_RecGameClock.load() && haveGF && gf != s_RecLastGF) {
+                    s_RecLastGF = gf;
+                    State st = LatestReal();
+                    u32 f = gf - s_RecStartGF;
+                    s_RecFrame = f;
+                    u32 buttons = static_cast<u32>(st.buttons & 0x0300FFFF);
+                    if ((buttons || st.lx || st.ly || st.rx || st.ry) && s_RecCount < MaxEntries)
+                        s_Rec[s_RecCount++] = Entry{f, buttons, st.lx, st.ly, st.rx, st.ry};
+                }
+                /* Playback: the line of the current game frame. */
+                if (s_State.load() == static_cast<u32>(TasState::Playing) && s_GameClock.load() && haveGF) {
+                    u32 f = gf - s_StartGF.load();
+                    if (f > s_LastFrame) Stop();
+                    else if (f != s_Frame.load() || f == 0) Select(f);
+                }
                 CheckLayout(states, n);
                 bool combo = ToolCombo(states, n);
                 if (s_Nudge.load() && s_LayoutOk.load()) {
@@ -189,21 +233,18 @@ namespace oot::pad {
     void OnFrame() {
         if (u32 nf = s_Nudge.load()) s_Nudge.store(nf - 1);
         if (u32 d = s_StartDelay.load()) { s_StartDelay.store(d - 1); if (d == 1) Play(); }
-        if (s_Recording.load() && !s_RecPaused.load()) {
+        if (s_Recording.load() && !s_RecPaused.load() && !s_RecGameClock.load()) {
             State st = LatestReal();
             u32 f = ++s_RecFrame;
             u32 buttons = static_cast<u32>(st.buttons & 0x0300FFFF);
             if ((buttons || st.lx || st.ly || st.rx || st.ry) && s_RecCount < MaxEntries)
                 s_Rec[s_RecCount++] = Entry{f, buttons, st.lx, st.ly, st.rx, st.ry};
         }
-        if (s_State.load() != static_cast<u32>(TasState::Playing)) return;
+        if (s_State.load() != static_cast<u32>(TasState::Playing) || s_GameClock.load()) return;
+        /* Fallback without the game's frame counter: one TAS frame per presented frame. */
         u32 f = s_Frame.load() + 1;
         if (f > s_LastFrame) { Stop(); return; }
-        s_Frame.store(f);
-        while (s_Cursor < s_Count && s_Entries[s_Cursor].frame < f) s_Cursor++;
-        Entry e{f, 0, 0, 0, 0, 0};
-        if (s_Cursor < s_Count && s_Entries[s_Cursor].frame == f) e = s_Entries[s_Cursor];
-        SetCurrent(e);
+        Select(f);
     }
 
     s32 LoadScript(const char* text, u64 size) {
@@ -261,8 +302,13 @@ namespace oot::pad {
         Entry e{0, 0, 0, 0, 0, 0};
         if (s_Entries[0].frame == 0) e = s_Entries[0];
         SetCurrent(e);
+        u32 gf = 0;
+        bool clock = ReadGameFrame(&gf);
+        s_StartGF.store(gf);
+        s_GameClock.store(clock);
         s_State.store(static_cast<u32>(TasState::Playing));
         Line l; l << "[oottools] tas play, layout "; l << (s_LayoutOk.load() ? "ok" : "NOT CONFIRMED (no override)");
+        l << (clock ? ", game frames" : ", presented frames (game frame counter not found)");
     }
 
     void Stop() {
@@ -300,6 +346,11 @@ namespace oot::pad {
     void RecordStart() {
         s_RecCount = 0;
         s_RecFrame = 0;
+        u32 gf = 0;
+        bool clock = ReadGameFrame(&gf);
+        s_RecStartGF = gf;
+        s_RecLastGF = gf - 1;
+        s_RecGameClock.store(clock);
         s_RecPaused.store(false);
         s_Recording.store(true);
         Line l; l << "[oottools] recording";
