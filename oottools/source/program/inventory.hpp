@@ -16,6 +16,8 @@ namespace oot::inventory {
     void Draw(int& row, int cursor, int rows);
     /* A on the cursor line; returns a status message. */
     const char* Activate(int cursor);
+    /* Magic to capacity (capacity raised to 240 = one meter if lower); writes the meter object too. */
+    void RefillMagic();
     /* Game thread, once per frame: runs queued pouch operations. */
     void Tick();
 

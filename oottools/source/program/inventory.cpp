@@ -114,7 +114,7 @@ namespace oot::inventory {
             {{"Item_BombBag_Small", "Item_BombBag_Medium"}, {"Item_BombBag_Large", nullptr}, 0xe753508b, 40},
             {{"Item_Quiver_Small", "Item_Quiver_Medium"}, {"Item_Quiver_Large", nullptr}, 0x418db791, 50},
             {{"Item_Wallet_Small", "Item_Wallet_Medium"}, {"Item_Wallet_Large", nullptr}, 0xe0010a50, 1000},
-            {{nullptr, nullptr}, {"Item_FairyBless_MP", "Item_FairyBless_MPDouble"}, 0, 0},
+            {{nullptr, nullptr}, {"Item_FairyBless_MP", "Item_FairyBless_MPDouble"}, 0x12d63a97, 480},
             {{nullptr, nullptr}, {"Item_FairyBless_DefenseDouble", nullptr}, 0, 0},
             {{nullptr, nullptr}, {"Armor_Child_Gauntlet_Goron", nullptr}, 0, 0},
             {{"Armor_Adult_Gauntlet_Silver", nullptr}, {"Armor_Adult_Gauntlet_Gold", nullptr}, 0, 0},
@@ -228,6 +228,54 @@ namespace oot::inventory {
             }
         }
 
+        /* The magic meter object (vtable main+0x4B633F0) keeps the real current magic at +0x44 and holds the hashes of
+           PlayerStatus.MP / MPMax at +0x38 / +0x3C; every frame the game copies clamp(value, 0, capacity) into the save
+           field (PracticeROM FINDINGS "Magic"), so a refill writes both. Found by a background heap scan, then kept. */
+        constexpr u64 VtMagicMeter = 0x4B633F0;
+        constexpr u64 MeterLo = 0x2000000000, MeterHi = 0x2400000000;
+        u64 s_Meter, s_MeterScan, s_MeterEnd;
+        bool s_MeterWanted;
+
+        bool MeterOk(u64 a) {
+            u64 vt = 0;
+            u32 h[2] = {};
+            return a && mem::Read(a, vt) && vt == mem::MainBase() + VtMagicMeter && mem::Accessible(a + 0x38, 0x10, Perm_Rw) &&
+                   mem::Read(a + 0x38, h[0]) && mem::Read(a + 0x3C, h[1]) && h[0] == MP && h[1] == MPMax;
+        }
+
+        /* Slice of the meter scan (32 MB per call); true when the meter is known. */
+        bool MeterStep() {
+            if (MeterOk(s_Meter)) return true;
+            if (!s_MeterScan) s_MeterScan = MeterLo;
+            const u64 vt = mem::MainBase() + VtMagicMeter;
+            u64 budget = 32ull << 20;
+            while (budget && s_MeterScan < MeterHi) {
+                if (s_MeterScan >= s_MeterEnd) {
+                    MemoryInfo info{};
+                    u32 page = 0;
+                    if (R_FAILED(svcQueryMemory(&info, &page, s_MeterScan)) || info.addr + info.size <= s_MeterScan) { s_MeterScan = MeterHi; break; }
+                    s_MeterEnd = info.addr + info.size < MeterHi ? info.addr + info.size : MeterHi;
+                    if (info.type == 0 || (info.perm & Perm_Rw) != Perm_Rw) { s_MeterScan = s_MeterEnd; continue; }
+                    s_MeterScan = (s_MeterScan + 7) & ~7ull;
+                }
+                u64 stop = s_MeterEnd < s_MeterScan + budget ? s_MeterEnd : s_MeterScan + budget;
+                for (u64 a = s_MeterScan; a + 0x48 <= stop; a += 8)
+                    if (*reinterpret_cast<const u64*>(a) == vt && MeterOk(a)) { s_Meter = a; s_MeterScan = 0; s_MeterEnd = 0; return true; }
+                budget -= stop - s_MeterScan;
+                s_MeterScan = stop;
+            }
+            if (s_MeterScan >= MeterHi) { s_MeterScan = 0; s_MeterEnd = 0; s_MeterWanted = false; Line l; l << "[oottools] inventory: magic meter not found"; }
+            return false;
+        }
+
+        void SetMeter() {
+            u32 mx = 0;
+            if (!gamedata::Get(gamedata::Int, MPMax, &mx) || s32(mx) <= 0) return;
+            gamedata::Set(gamedata::Int, MP, mx);
+            if (MeterOk(s_Meter)) *reinterpret_cast<s32*>(s_Meter + 0x44) = s32(mx);
+            else s_MeterWanted = true;
+        }
+
         void FillAmmoNow() {
             for (const auto& a : Ammos) {
                 u32 cap = 0;
@@ -237,8 +285,7 @@ namespace oot::inventory {
                 gamedata::Set(gamedata::Int, a.count, u32(max));
                 gamedata::Set(gamedata::Bool, a.get, 1);
             }
-            u32 mx = 0;
-            if (gamedata::Get(gamedata::Int, MPMax, &mx) && s32(mx) > 0) gamedata::Set(gamedata::Int, MP, mx);
+            SetMeter();
         }
 
         void QueueUpgrades() {
@@ -364,7 +411,16 @@ namespace oot::inventory {
         return "";
     }
 
+    void RefillMagic() {
+        u32 mx = 0;
+        if (!gamedata::Get(gamedata::Int, MPMax, &mx)) return;
+        /* 240 = normal meter, 480 = double; 24 (or less) is a broken value from an older version of this tool */
+        if (s32(mx) < 240) gamedata::Set(gamedata::Int, MPMax, 240);
+        SetMeter();
+    }
+
     void Tick() {
+        if (s_MeterWanted && MeterStep()) { s_MeterWanted = false; SetMeter(); }
         if (s_OpCount) {
             Op op = s_Ops[s_OpHead];
             s_OpHead = (s_OpHead + 1) % MaxOps;

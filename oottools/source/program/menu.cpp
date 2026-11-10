@@ -212,9 +212,7 @@ namespace oot::menu {
             };
             int ok = 0, n = int(sizeof(Gives) / sizeof(Gives[0]));
             for (const auto& g : Gives) ok += gamedata::Set(g.k, g.hash, g.value);
-            u32 mx = 0;
-            if (gamedata::Get(gamedata::Int, 0x12d63a97, &mx) && s32(mx) <= 0) gamedata::Set(gamedata::Int, 0x12d63a97, 24);
-            if (gamedata::Get(gamedata::Int, 0x12d63a97, &mx)) gamedata::Set(gamedata::Int, 0x76b18200, mx);
+            inventory::RefillMagic();
             Fmt m; m.S("bow + arrows given: ").I(ok).S("/").I(n).S(" flags set (bow is adult only; save to keep)");
             SetStatus(ok ? m.b : "game data not found yet, try again");
         }
@@ -491,13 +489,13 @@ namespace oot::menu {
                         lightreact::SetForce(!lightreact::Force());
                         SetStatus(lightreact::Force() ? "any hit counts as a light arrow for bosses with a light arrow reaction (Ganondorf)" : "light arrow forcing off (still logging)");
                     } else if (s_Cursor == LinkMagic) {
-                        /* PlayerStatus.MPMax / PlayerStatus.MP (game data Int); a 24 meter if there is none. */
+                        /* PlayerStatus.MPMax / MP plus the magic meter object; 240 = one meter, 480 = double */
                         u32 mx = 0;
-                        if (!gamedata::Get(gamedata::Int, 0x12d63a97, &mx)) SetStatus("game data not found yet, try again");
+                        if (!gamedata::Ready()) SetStatus("game data not found yet, try again");
                         else {
-                            if (s32(mx) <= 0) { mx = 24; gamedata::Set(gamedata::Int, 0x12d63a97, mx); }
-                            gamedata::Set(gamedata::Int, 0x76b18200, mx);
-                            Fmt m; m.S("magic refilled: ").I(s32(mx));
+                            inventory::RefillMagic();
+                            gamedata::Get(gamedata::Int, 0x12d63a97, &mx);
+                            Fmt m; m.S("magic refilled: ").I(s32(mx)).S(" (240 = one meter, 480 = double)");
                             SetStatus(m.b);
                         }
                     } else if (s_Cursor == LinkArrows) {
