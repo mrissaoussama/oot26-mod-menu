@@ -24,10 +24,19 @@ namespace oot::enemyhp {
 
         template<typename T> T At(u64 a) { return *reinterpret_cast<const T*>(a); }
 
+        bool Starts(const char* s, const char* p) { return !strncmp(s, p, strlen(p)); }
+
+        /* Anything with an HP object except scenery and projectiles: bosses are not always Enemy_* (Ganondorf's fight
+           actor is Dm_Npc_Gerudo_Ganondorf), while spider webs, chairs and barrier cores also carry HP. */
         bool IsEnemy(u64 actor) {
             u64 np = At<u64>(actor + NamePtr);
-            if (!mem::Accessible(np, 8, Perm_R)) return false;
-            return !memcmp(reinterpret_cast<const void*>(np), "Enemy_", 6);
+            if (!mem::Accessible(np, 64, Perm_R)) return false;
+            char n[64];
+            memcpy(n, reinterpret_cast<const void*>(np), sizeof(n));
+            n[63] = 0;
+            if (Starts(n, "Enemy_")) return !strstr(n, "_Bullet");
+            if (Starts(n, "Obj_") || Starts(n, "Land_") || Starts(n, "Item_") || Starts(n, "Weapon_") || Starts(n, "Player")) return false;
+            return !strstr(n, "Bullet") && !strstr(n, "Shootable") && !strstr(n, "Arrow");
         }
 
         void Refresh() {
