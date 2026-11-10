@@ -15,6 +15,7 @@
 #include "collview.hpp"
 #include "terrain.hpp"
 #include "travel.hpp"
+#include "gamedata.hpp"
 #include "params.hpp"
 #include "gear.hpp"
 #include "abyss.hpp"
@@ -76,7 +77,7 @@ namespace oot::menu {
         bool s_SlotUsed[Slots];
 
         /* Link page items. */
-        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkSling, LinkRescan, LinkItems };
+        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkSling, LinkMagic, LinkAge, LinkRescan, LinkItems };
         Page s_Page = Page::Main;
         int s_Cursor;
         int s_PageCursor[16];
@@ -189,6 +190,30 @@ namespace oot::menu {
                 settings::Set(key, val);
             }
             settings::Save();
+        }
+
+        /* Age = game data Sequence_IsChildhood; maps with _Child/_Adult versions are reloaded in the other one
+           (Travel, current spawn point), other maps are reloaded as they are so the new age takes effect. */
+        void SwitchAge() {
+            u32 child = 1;
+            char map[64] = {}, spawn[64] = {}, target[64];
+            if (!gamedata::Get(gamedata::Bool, 0xcea220d3, &child) || !gamedata::GetString(gamedata::StrMap, map, sizeof(map)) || !map[0]) {
+                SetStatus("game data not found yet, try again");
+                return;
+            }
+            gamedata::GetString(gamedata::StrSpawn, spawn, sizeof(spawn));
+            int n = int(strlen(map));
+            const char* alt = strstr(map, "_Adult_Alternative");
+            if (alt) n = int(alt - map);
+            int k = 0;
+            for (; k < n && k < 50; k++) target[k] = map[k];
+            target[k] = 0;
+            if (k >= 6 && !strcmp(target + k - 6, "_Child")) { target[k - 6] = 0; strcat(target, "_Adult"); }
+            else if (k >= 6 && !strcmp(target + k - 6, "_Adult")) { target[k - 6] = 0; strcat(target, "_Child"); }
+            gamedata::Set(gamedata::Bool, 0xcea220d3, child ? 0 : 1);
+            travel::Arm(target, spawn, "Dm_SY_BancChangeArrive");
+            Fmt m; m.S(child ? "switching to adult: " : "switching to child: ").S(target);
+            SetStatus(m.b);
         }
 
         void LoadSettings() {
@@ -434,6 +459,18 @@ namespace oot::menu {
                     } else if (s_Cursor == LinkSling) {
                         slingshot::SetEnabled(!slingshot::Enabled());
                         SetStatus(slingshot::Enabled() ? "slingshot light arrows on: scanning; then die + Continue so Link rebuilds his projectiles" : "slingshot light arrows off (restored)");
+                    } else if (s_Cursor == LinkMagic) {
+                        /* PlayerStatus.MPMax / PlayerStatus.MP (game data Int); a 24 meter if there is none. */
+                        u32 mx = 0;
+                        if (!gamedata::Get(gamedata::Int, 0x12d63a97, &mx)) SetStatus("game data not found yet, try again");
+                        else {
+                            if (s32(mx) <= 0) { mx = 24; gamedata::Set(gamedata::Int, 0x12d63a97, mx); }
+                            gamedata::Set(gamedata::Int, 0x76b18200, mx);
+                            Fmt m; m.S("magic refilled: ").I(s32(mx));
+                            SetStatus(m.b);
+                        }
+                    } else if (s_Cursor == LinkAge) {
+                        SwitchAge();
                     } else if (s_Cursor == LinkRescan) {
                         game::FindPhysics(true);
                         SetStatus("physics scan started");
@@ -573,6 +610,16 @@ namespace oot::menu {
                         if (enemyhp::Enabled()) eh.S("ON, range ").I(int(enemyhp::Range())).S("  (").I(enemyhp::Count()).S(" near)");
                         else eh.S("off");
                         Item(row++, LinkEnemyHp, eh.b, enemyhp::Enabled() ? Green : White);
+                    }
+                    {
+                        u32 mp = 0, mx = 0;
+                        Fmt mg; mg.S("Refill magic");
+                        if (gamedata::Get(gamedata::Int, 0x76b18200, &mp) && gamedata::Get(gamedata::Int, 0x12d63a97, &mx)) mg.S("  (").I(s32(mp)).S("/").I(s32(mx)).S(")");
+                        Item(row++, LinkMagic, mg.b, White);
+                        u32 child = 1;
+                        bool known = gamedata::Get(gamedata::Bool, 0xcea220d3, &child);
+                        Fmt ag; ag.S("Switch age (reloads the map): now ").S(!known ? "?" : child ? "child" : "adult");
+                        Item(row++, LinkAge, ag.b, White);
                     }
                     {
                         Fmt sl; sl.S("Slingshot fires light arrows (test): ");
