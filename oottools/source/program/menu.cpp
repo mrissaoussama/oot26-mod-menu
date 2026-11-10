@@ -20,6 +20,7 @@
 #include "abyss.hpp"
 #include "anchorprobe.hpp"
 #include "voidmap.hpp"
+#include "enemyhp.hpp"
 #include "mem.hpp"
 #include <cstring>
 
@@ -74,7 +75,7 @@ namespace oot::menu {
         bool s_SlotUsed[Slots];
 
         /* Link page items. */
-        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkRescan, LinkItems };
+        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkRescan, LinkItems };
         Page s_Page = Page::Main;
         int s_Cursor;
         int s_PageCursor[16];
@@ -164,6 +165,7 @@ namespace oot::menu {
             settings::SetFloat("air_steer_speed", s_Air.steerSpeed);
             settings::SetInt("novoid", params::NoVoid());
             settings::SetInt("void_grid", voidmap::LiveOn());
+            settings::SetInt("enemy_hp", enemyhp::Enabled() ? int(enemyhp::Range()) : 0);
             settings::SetInt("view", collview::Enabled());
             settings::SetInt("view_mask", int(collview::KindMask()));
             settings::SetInt("view_range", int(collview::Range()));
@@ -213,6 +215,7 @@ namespace oot::menu {
             collview::SetEnabled(settings::GetInt("view", 0));
             if (settings::GetInt("novoid", 0)) params::SetNoVoid(true);
             voidmap::SetLive(settings::GetInt("void_grid", 0));
+            if (int r = settings::GetInt("enemy_hp", 0)) { enemyhp::SetRange(float(r)); enemyhp::SetEnabled(true); }
             collview::SetKindMask(u32(settings::GetInt("view_mask", int(collview::KindMask()))));
             collview::SetRange(float(settings::GetInt("view_range", 40)));
             collview::SetThickness(settings::GetInt("view_width", 2));
@@ -419,6 +422,14 @@ namespace oot::menu {
                         voidmap::SetLive(!voidmap::LiveOn());
                         SetStatus(voidmap::LiveOn() ? "void grid on: green safe, yellow close, red X = void in the air (refreshes every ~1.5 s)" : "void grid off");
                         SaveSettings();
+                    } else if (s_Cursor == LinkEnemyHp) {
+                        /* off -> 30 -> 60 -> 120 -> off */
+                        if (!enemyhp::Enabled()) { enemyhp::SetRange(30); enemyhp::SetEnabled(true); }
+                        else if (enemyhp::Range() < 60) enemyhp::SetRange(60);
+                        else if (enemyhp::Range() < 120) enemyhp::SetRange(120);
+                        else enemyhp::SetEnabled(false);
+                        SetStatus(enemyhp::Enabled() ? "enemy HP shown above enemies (current/max, refreshes every 30 frames)" : "enemy HP off");
+                        SaveSettings();
                     } else if (s_Cursor == LinkRescan) {
                         game::FindPhysics(true);
                         SetStatus("physics scan started");
@@ -553,6 +564,12 @@ namespace oot::menu {
                     }
                     Item(row++, LinkVoidGrid, voidmap::LiveOn() ? "Live void grid around Link (in-air safety): ON" : "Live void grid around Link (in-air safety): off",
                          voidmap::LiveOn() ? Green : White);
+                    {
+                        Fmt eh; eh.S("Enemy HP above enemies: ");
+                        if (enemyhp::Enabled()) eh.S("ON, range ").I(int(enemyhp::Range())).S("  (").I(enemyhp::Count()).S(" near)");
+                        else eh.S("off");
+                        Item(row++, LinkEnemyHp, eh.b, enemyhp::Enabled() ? Green : White);
+                    }
                     {
                         abyss::Anchor an;
                         if (abyss::GetAnchor(&an) && an.valid) {
@@ -908,6 +925,7 @@ namespace oot::menu {
     void GameTick() {
         abyss::Track();
         voidmap::Tick();
+        enemyhp::Tick();
         for (auto& t : s_TickW) {
             if (!t.frames) continue;
             if (mem::Accessible(t.addr, 4, Perm_Rw)) *reinterpret_cast<u32*>(t.addr) = t.value;

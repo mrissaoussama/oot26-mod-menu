@@ -7,6 +7,7 @@
 #include "terrain.hpp"
 #include "abyss.hpp"
 #include "voidmap.hpp"
+#include "enemyhp.hpp"
 #include "log.hpp"
 #include <cstring>
 
@@ -216,11 +217,61 @@ namespace oot::collview {
                 if (col == 43) { DrawEdge(P, c[0], c[2], col); DrawEdge(P, c[1], c[3], col); }
             }
         }
+
+        /* Seven-segment text in screen pixels: digits and '/'. Segments a b c d e f g = bits 0..6. */
+        constexpr u8 Segments[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+
+        void DrawChar(char ch, float x, float y, float w, float h, int color) {
+            if (ch == '/') { overlay::WireLine(x + w, y, x, y + h, color); return; }
+            if (ch < '0' || ch > '9') return;
+            u8 s = Segments[ch - '0'];
+            float m = y + h * 0.5f, b = y + h;
+            if (s & 0x01) overlay::WireLine(x, y, x + w, y, color);
+            if (s & 0x02) overlay::WireLine(x + w, y, x + w, m, color);
+            if (s & 0x04) overlay::WireLine(x + w, m, x + w, b, color);
+            if (s & 0x08) overlay::WireLine(x, b, x + w, b, color);
+            if (s & 0x10) overlay::WireLine(x, m, x, b, color);
+            if (s & 0x20) overlay::WireLine(x, y, x, m, color);
+            if (s & 0x40) overlay::WireLine(x, m, x + w, m, color);
+        }
+
+        int Digits(char* out, s32 v) {
+            char tmp[12];
+            int n = 0;
+            if (v < 0) v = 0;
+            do { tmp[n++] = char('0' + v % 10); v /= 10; } while (v && n < 10);
+            for (int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+            return n;
+        }
+
+        /* "hp/max" above each enemy in range, green above half, yellow above a quarter, red below. */
+        void DrawEnemyHp(const Proj& P) {
+            static enemyhp::Shown e[enemyhp::Max];
+            int n = enemyhp::Current(e, enemyhp::Max);
+            overlay::SetWireColor(41, 0xFF40FF40);
+            overlay::SetWireColor(42, 0xFF00E0FF);
+            overlay::SetWireColor(43, 0xFF2020FF);
+            const float h = P.H * 0.022f, w = h * 0.5f, gap = h * 0.3f;
+            for (int i = 0; i < n; i++) {
+                float p[3] = {e[i].pos[0], e[i].pos[1] + 2.2f, e[i].pos[2]}, v[3];
+                P.View(p, v);
+                if (-v[2] < 0.5f) continue;
+                float x, y;
+                P.Screen(v, x, y);
+                if (x < -100 || y < -100 || x > P.W + 100 || y > P.H + 100) continue;
+                char text[24];
+                int len = Digits(text, e[i].hp);
+                if (e[i].max > 0) { text[len++] = '/'; len += Digits(text + len, e[i].max); }
+                int col = e[i].max <= 0 || e[i].hp * 2 > e[i].max ? 41 : e[i].hp * 4 > e[i].max ? 42 : 43;
+                float x0 = x - (len * (w + gap) - gap) * 0.5f, y0 = y - h;
+                for (int k = 0; k < len; k++) DrawChar(text[k], x0 + k * (w + gap), y0, w, h, col);
+            }
+        }
     }
 
     void OnFrameInner() {
-        const bool live = voidmap::LiveOn();
-        if (!s_Enabled && !live) {
+        const bool live = voidmap::LiveOn(), hp = enemyhp::Enabled();
+        if (!s_Enabled && !live && !hp) {
             if (s_WasDrawing) { overlay::WireClear(); s_WasDrawing = false; }
             s_Drawn = 0;
             return;
@@ -251,6 +302,7 @@ namespace oot::collview {
         overlay::SetWireColor(terrain::ProbeRed, 0xFF2020FF);
         overlay::SetWireColor(terrain::ProbeGrey, 0xFF808080);
         if (live) DrawLiveGrid(P);
+        if (hp) DrawEnemyHp(P);
         if (!s_Enabled) return;
         float center[3];
         auto li = game::ReadLink();
