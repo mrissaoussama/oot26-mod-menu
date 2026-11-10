@@ -29,7 +29,8 @@ namespace oot::lightreact {
             if (LightActor(ctx, &flags)) {
                 u8* f = reinterpret_cast<u8*>(flags + FlagsLo);
                 bool any = false;
-                for (u64 i = 0; i < FlagsLen; i++) if (f[i]) { any = true; break; }
+                /* +0x140 holds a pointer; the hit flags start at +0x148. */
+                for (u64 i = 8; i < FlagsLen; i++) if (f[i]) { any = true; break; }
                 if (flags != s_LastFlags || memcmp(f, s_Last, FlagsLen)) {
                     s_LastFlags = flags;
                     memcpy(s_Last, f, FlagsLen);

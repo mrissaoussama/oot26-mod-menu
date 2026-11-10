@@ -78,7 +78,7 @@ namespace oot::menu {
         bool s_SlotUsed[Slots];
 
         /* Link page items. */
-        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkSling, LinkLightReact, LinkMagic, LinkAge, LinkRescan, LinkItems };
+        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkSling, LinkLightReact, LinkMagic, LinkArrows, LinkAge, LinkRescan, LinkItems };
         Page s_Page = Page::Main;
         int s_Cursor;
         int s_PageCursor[16];
@@ -191,6 +191,30 @@ namespace oot::menu {
                 settings::Set(key, val);
             }
             settings::Save();
+        }
+
+        /* Bow, large quiver, 50 arrows, fire/ice/light arrows and their bow+arrow item entries (IsGet, PouchData
+           StockNum, HavePlayedGetEvent), and a magic meter for the elemental arrows. Hashes = murmur3 of the names. */
+        void GiveArrows() {
+            struct G { gamedata::Kind k; u32 hash; u32 value; };
+            static constexpr G Gives[] = {
+                {gamedata::Bool, 0x69ec28be, 1}, {gamedata::Int, 0x938d56bf, 1}, {gamedata::Bool, 0x5a25d660, 1},   /* Weapon_Range_Bow */
+                {gamedata::Bool, 0x21985b09, 1}, {gamedata::Int, 0xd331c7da, 1}, {gamedata::Bool, 0x07e6df1d, 1},   /* Item_Quiver_Large */
+                {gamedata::Bool, 0x572701ea, 1}, {gamedata::Int, 0x518ec74b, 50}, {gamedata::Bool, 0xe60ecb10, 1},  /* Item_Arrow_Normal */
+                {gamedata::Bool, 0x4db7eae0, 1}, {gamedata::Int, 0x5e529ab9, 1}, {gamedata::Bool, 0x4ff00a5e, 1},   /* Item_Arrow_Fire */
+                {gamedata::Bool, 0x5c8f3099, 1}, {gamedata::Int, 0x40735a8d, 1}, {gamedata::Bool, 0xa2ec3d6f, 1},   /* Item_Arrow_Ice */
+                {gamedata::Bool, 0x8637bab4, 1}, {gamedata::Int, 0xbfb285c8, 1}, {gamedata::Bool, 0x0e0f988c, 1},   /* Item_Arrow_Light */
+                {gamedata::Bool, 0xf9fe4ffc, 1}, {gamedata::Int, 0xe32ad20f, 1}, {gamedata::Bool, 0x48a03e62, 1},   /* Pouch_Range_BowAndArrow_Fire */
+                {gamedata::Bool, 0x0989e62d, 1}, {gamedata::Int, 0x667c7ba3, 1}, {gamedata::Bool, 0x6a86b26e, 1},   /* Pouch_Range_BowAndArrow_Ice */
+                {gamedata::Bool, 0xb03ae135, 1}, {gamedata::Int, 0x28298287, 1}, {gamedata::Bool, 0x9b869c05, 1},   /* Pouch_Range_BowAndArrow_Light */
+            };
+            int ok = 0, n = int(sizeof(Gives) / sizeof(Gives[0]));
+            for (const auto& g : Gives) ok += gamedata::Set(g.k, g.hash, g.value);
+            u32 mx = 0;
+            if (gamedata::Get(gamedata::Int, 0x12d63a97, &mx) && s32(mx) <= 0) gamedata::Set(gamedata::Int, 0x12d63a97, 24);
+            if (gamedata::Get(gamedata::Int, 0x12d63a97, &mx)) gamedata::Set(gamedata::Int, 0x76b18200, mx);
+            Fmt m; m.S("bow + arrows given: ").I(ok).S("/").I(n).S(" flags set (bow is adult only; save to keep)");
+            SetStatus(ok ? m.b : "game data not found yet, try again");
         }
 
         /* Age = game data Sequence_IsChildhood; maps with _Child/_Adult versions are reloaded in the other one
@@ -473,6 +497,8 @@ namespace oot::menu {
                             Fmt m; m.S("magic refilled: ").I(s32(mx));
                             SetStatus(m.b);
                         }
+                    } else if (s_Cursor == LinkArrows) {
+                        GiveArrows();
                     } else if (s_Cursor == LinkAge) {
                         SwitchAge();
                     } else if (s_Cursor == LinkRescan) {
@@ -625,6 +651,7 @@ namespace oot::menu {
                         Fmt mg; mg.S("Refill magic");
                         if (gamedata::Get(gamedata::Int, 0x76b18200, &mp) && gamedata::Get(gamedata::Int, 0x12d63a97, &mx)) mg.S("  (").I(s32(mp)).S("/").I(s32(mx)).S(")");
                         Item(row++, LinkMagic, mg.b, White);
+                        Item(row++, LinkArrows, "Give bow, quiver and all arrows (fire, ice, light)", White);
                         u32 child = 1;
                         bool known = gamedata::Get(gamedata::Bool, 0xcea220d3, &child);
                         Fmt ag; ag.S("Switch age (reloads the map): now ").S(!known ? "?" : child ? "child" : "adult");
