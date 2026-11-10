@@ -2,6 +2,7 @@
 #include "gamedata.hpp"
 #include "mem.hpp"
 #include "log.hpp"
+#include "lib.hpp"
 #include <lib/patch/code_patcher.hpp>
 #include <cstring>
 
@@ -147,6 +148,45 @@ namespace oot::slingshot {
             if (s_HaveOldArrow) { gamedata::SetString(StrEquipArrow, s_OldArrow); s_HaveOldArrow = false; }
         }
     }
+
+    namespace {
+        constexpr u64 ShotSettings = 0x2e001a0;
+        u32 s_ShotCalls;
+        u64 s_LastLog;
+
+        void Name(u64 actor, char* out, int max) {
+            out[0] = 0;
+            u64 np = 0;
+            if (!mem::Read(actor + 0x20, np) || !mem::Accessible(np, 8, Perm_R)) return;
+            int i = 0;
+            for (const char* c = reinterpret_cast<const char*>(np); i < max - 1 && mem::Accessible(u64(c), 1, Perm_R) && *c >= 0x20 && *c < 0x7f; c++) out[i++] = *c;
+            out[i] = 0;
+        }
+    }
+
+    /* Logs every shot setup: the shooter and the arrow type the game reads ([[[self+0x18]+0x270]+0x358]+0x804). */
+    HOOK_DEFINE_TRAMPOLINE(ShotHook) {
+        static u64 Callback(u64 self, u64 bb, u64 a2, u64 a3) {
+            s_ShotCalls++;
+            u64 now = svcGetSystemTick();
+            if (now - s_LastLog > 19200000ull / 10) {
+                s_LastLog = now;
+                u64 x = 0, c = 0, e = 0;
+                s32 type = -1;
+                if (mem::Read(self + 0x18, x) && mem::Read(x + 0x270, c) && mem::Read(c + 0x358, e)) mem::Read(e + 0x804, type);
+                char n1[48], n2[48];
+                Name(self, n1, sizeof(n1));
+                Name(x, n2, sizeof(n2));
+                Line l; l << "[oottools] shot setup #"; l.Dec(s_ShotCalls) << " self "; l.Hex(self) << " (" << n1 << ") owner "; l.Hex(x) << " (" << n2 << ") arrow type ";
+                l.Dec(type) << " code ";
+                l.Hex(*reinterpret_cast<const u32*>(mem::MainBase() + ArrowTypeLoad));
+            }
+            return Orig(self, bb, a2, a3);
+        }
+    };
+
+    void InstallHooks() { ShotHook::InstallAtOffset(ShotSettings); }
+    u32 ShotCalls() { return s_ShotCalls; }
 
     void SetEnabled(bool on) {
         if (on == s_On) return;

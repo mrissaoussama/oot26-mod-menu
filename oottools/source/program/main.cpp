@@ -10,6 +10,7 @@
 #include "gear.hpp"
 #include "abyss.hpp"
 #include "anchorprobe.hpp"
+#include "slingshot.hpp"
 #include <atomic>
 
 extern "C" void* nvnBootstrapLoader(const char*);
@@ -84,6 +85,7 @@ extern "C" void exl_main(void* x0, void* x1) {
     oot::gear::InstallHooks();
     oot::abyss::InstallHooks();
     oot::anchorprobe::InstallHooks();
+    oot::slingshot::InstallHooks();
     BootstrapHook::InstallAtFuncPtr(nvnBootstrapLoader);
     oot::probe::Install();
     { oot::Line l; l << "[oottools] hooks installed"; }

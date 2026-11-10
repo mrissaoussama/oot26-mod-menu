@@ -10,6 +10,9 @@
    only rebuilt when Link is recreated (die and Continue), not on area loads. */
 namespace oot::slingshot {
 
+    void InstallHooks();
+    /* Calls of the shot setup (main+0x2e001a0) since boot. */
+    u32 ShotCalls();
     void SetEnabled(bool on);
     bool Enabled();
     /* Called once per frame (scan slice, keeps the equipped arrow). */

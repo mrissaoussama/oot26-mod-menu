@@ -579,6 +579,7 @@ namespace oot::menu {
                         if (!slingshot::Enabled()) sl.S("off");
                         else if (slingshot::ScanPercent() >= 0) sl.S("scanning ").I(slingshot::ScanPercent()).S("%");
                         else sl.S("ON, paths ").I(slingshot::Paths()).S(", hit ").I(slingshot::Entries());
+                        sl.S("  shots ").I(slingshot::ShotCalls());
                         Item(row++, LinkSling, sl.b, slingshot::Enabled() ? Green : White);
                     }
                     {
