@@ -23,6 +23,7 @@
 #include "voidmap.hpp"
 #include "enemyhp.hpp"
 #include "slingshot.hpp"
+#include "lightreact.hpp"
 #include "mem.hpp"
 #include <cstring>
 
@@ -77,7 +78,7 @@ namespace oot::menu {
         bool s_SlotUsed[Slots];
 
         /* Link page items. */
-        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkSling, LinkMagic, LinkAge, LinkRescan, LinkItems };
+        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkSling, LinkLightReact, LinkMagic, LinkAge, LinkRescan, LinkItems };
         Page s_Page = Page::Main;
         int s_Cursor;
         int s_PageCursor[16];
@@ -459,6 +460,9 @@ namespace oot::menu {
                     } else if (s_Cursor == LinkSling) {
                         slingshot::SetEnabled(!slingshot::Enabled());
                         SetStatus(slingshot::Enabled() ? "slingshot light arrows on: scanning; then die + Continue so Link rebuilds his projectiles" : "slingshot light arrows off (restored)");
+                    } else if (s_Cursor == LinkLightReact) {
+                        lightreact::SetForce(!lightreact::Force());
+                        SetStatus(lightreact::Force() ? "any hit counts as a light arrow for bosses with a light arrow reaction (Ganondorf)" : "light arrow forcing off (still logging)");
                     } else if (s_Cursor == LinkMagic) {
                         /* PlayerStatus.MPMax / PlayerStatus.MP (game data Int); a 24 meter if there is none. */
                         u32 mx = 0;
@@ -610,6 +614,11 @@ namespace oot::menu {
                         if (enemyhp::Enabled()) eh.S("ON, range ").I(int(enemyhp::Range())).S("  (").I(enemyhp::Count()).S(" near)");
                         else eh.S("off");
                         Item(row++, LinkEnemyHp, eh.b, enemyhp::Enabled() ? Green : White);
+                    }
+                    {
+                        Fmt lr; lr.S("Any hit counts as light arrow (bosses): ").S(lightreact::Force() ? "ON" : "off")
+                            .S("  logged ").I(lightreact::Logged()).S(" forced ").I(lightreact::Forced());
+                        Item(row++, LinkLightReact, lr.b, lightreact::Force() ? Green : White);
                     }
                     {
                         u32 mp = 0, mx = 0;

@@ -11,6 +11,7 @@
 #include "abyss.hpp"
 #include "anchorprobe.hpp"
 #include "slingshot.hpp"
+#include "lightreact.hpp"
 #include <atomic>
 
 extern "C" void* nvnBootstrapLoader(const char*);
@@ -86,6 +87,7 @@ extern "C" void exl_main(void* x0, void* x1) {
     oot::abyss::InstallHooks();
     oot::anchorprobe::InstallHooks();
     oot::slingshot::InstallHooks();
+    oot::lightreact::InstallHooks();
     BootstrapHook::InstallAtFuncPtr(nvnBootstrapLoader);
     oot::probe::Install();
     { oot::Line l; l << "[oottools] hooks installed"; }
