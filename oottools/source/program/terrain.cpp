@@ -373,6 +373,91 @@ namespace oot::terrain {
 
     void ProbeCounts(u32* tested, u32* seen) { *tested = s_PassTested; *seen = s_PassSeen; }
 
+    namespace {
+        /* Closest point of triangle abc to p (Ericson, Real-Time Collision Detection 5.1.5). */
+        void ClosestOnTri(const float p[3], const float a[3], const float b[3], const float c[3], float out[3]) {
+            float ab[3], ac[3], ap[3];
+            for (int k = 0; k < 3; k++) { ab[k] = b[k] - a[k]; ac[k] = c[k] - a[k]; ap[k] = p[k] - a[k]; }
+            auto dot = [](const float* x, const float* y) { return x[0] * y[0] + x[1] * y[1] + x[2] * y[2]; };
+            auto set = [&](const float* base, const float* d, float t) { for (int k = 0; k < 3; k++) out[k] = base[k] + d[k] * t; };
+            float d1 = dot(ab, ap), d2 = dot(ac, ap);
+            if (d1 <= 0 && d2 <= 0) { memcpy(out, a, 12); return; }
+            float bp[3];
+            for (int k = 0; k < 3; k++) bp[k] = p[k] - b[k];
+            float d3 = dot(ab, bp), d4 = dot(ac, bp);
+            if (d3 >= 0 && d4 <= d3) { memcpy(out, b, 12); return; }
+            float vc = d1 * d4 - d3 * d2;
+            if (vc <= 0 && d1 >= 0 && d3 <= 0) { set(a, ab, d1 / (d1 - d3)); return; }
+            float cp[3];
+            for (int k = 0; k < 3; k++) cp[k] = p[k] - c[k];
+            float d5 = dot(ab, cp), d6 = dot(ac, cp);
+            if (d6 >= 0 && d5 <= d6) { memcpy(out, c, 12); return; }
+            float vb = d5 * d2 - d1 * d6;
+            if (vb <= 0 && d2 >= 0 && d6 <= 0) { set(a, ac, d2 / (d2 - d6)); return; }
+            float va = d3 * d6 - d5 * d4;
+            if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+                float bc[3];
+                for (int k = 0; k < 3; k++) bc[k] = c[k] - b[k];
+                set(b, bc, (d4 - d3) / ((d4 - d3) + (d5 - d6)));
+                return;
+            }
+            float den = 1 / (va + vb + vc), v = vb * den, w = vc * den;
+            for (int k = 0; k < 3; k++) out[k] = a[k] + ab[k] * v + ac[k] * w;
+        }
+    }
+
+    const char* MaterialName(u8 m) { return m < sizeof(MatNames) / sizeof(MatNames[0]) ? MatNames[m] : "?"; }
+
+    int Standable(const float pos[3], float range, Spot* out, int max) {
+        if (s_State != 1 || max <= 0) return 0;
+        constexpr int Cand = 48;
+        Spot c[Cand];
+        int n = 0;
+        float r2 = range * range;
+        for (int ci = 0; ci < s_CellCount; ci++) {
+            const Cell& cell = s_Cells[ci];
+            float nx = pos[0] < cell.x0 ? cell.x0 : pos[0] > cell.x0 + s_Header.cell ? cell.x0 + s_Header.cell : pos[0];
+            float nz = pos[2] < cell.z0 ? cell.z0 : pos[2] > cell.z0 + s_Header.cell ? cell.z0 + s_Header.cell : pos[2];
+            if ((nx - pos[0]) * (nx - pos[0]) + (nz - pos[2]) * (nz - pos[2]) > r2) continue;
+            for (u32 i = cell.start; i < cell.start + cell.count; i++) {
+                const Tri& t = s_Tris[i];
+                int color;
+                int cat = Classify(t, &color);
+                if (cat == Void || cat == Water || cat == Lava) continue;
+                float v[9];
+                for (int k = 0; k < 3; k++) Vertex(cell, t, k, v + k * 3);
+                float sc = SlopeCos(v);
+                if (GripOf(t.material, t.flag < s_Header.flagCount ? s_Flags[t.flag] : 0, sc) != GripHolds) continue;
+                float q[3];
+                ClosestOnTri(pos, v, v + 3, v + 6, q);
+                float dx = q[0] - pos[0], dy = q[1] - pos[1], dz = q[2] - pos[2];
+                float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 > r2) continue;
+                float d = __builtin_sqrtf(d2);
+                /* one spot per 1.5 m (and 1 m of height): keep the closer */
+                int same = -1;
+                for (int k = 0; k < n; k++) {
+                    float ex = c[k].pos[0] - q[0], ez = c[k].pos[2] - q[2], ey = c[k].pos[1] - q[1];
+                    if (ex * ex + ez * ez < 2.25f && ey > -1 && ey < 1) { same = k; break; }
+                }
+                Spot s{{q[0], q[1], q[2]}, d, Degrees(sc), t.material};
+                if (same >= 0) { if (d < c[same].dist) c[same] = s; continue; }
+                if (n < Cand) { c[n++] = s; continue; }
+                int far = 0;
+                for (int k = 1; k < n; k++) if (c[k].dist > c[far].dist) far = k;
+                if (d < c[far].dist) c[far] = s;
+            }
+        }
+        int m = 0;
+        for (; m < max && m < n; m++) {
+            int best = m;
+            for (int k = m + 1; k < n; k++) if (c[k].dist < c[best].dist) best = k;
+            Spot x = c[m]; c[m] = c[best]; c[best] = x;
+            out[m] = c[m];
+        }
+        return m;
+    }
+
     Floor Under(const float pos[3]) {
         Floor best{};
         if (s_State != 1) return best;

@@ -45,6 +45,9 @@ namespace oot::collview {
     const char* StepText();
     void ZoneCounts(int* on, int* off, int* unknown);
 
+    /* Markers for spots of the ground page: a cross and a post on each, shown while refreshed every frame. */
+    void SetMarkers(const float (*pts)[3], int n);
+
     const char* Map();
     int Loaded();      /* edges loaded for the map, -1 if geom.bin is missing */
     int Drawn();       /* edges drawn last frame */

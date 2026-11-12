@@ -60,6 +60,12 @@ namespace oot::terrain {
     void SetGripView(bool on);
     bool GripView();
 
+    /* Nearest places Link can stand (GripHolds surfaces) around pos, within range, from the loaded cells: the closest
+       point of each surface, one per 1.5 m, nearest first. */
+    struct Spot { float pos[3]; float dist; float deg; u8 material; };
+    int Standable(const float pos[3], float range, Spot* out, int max);
+    const char* MaterialName(u8 m);
+
     /* Triangles loaded, or -1 when the map has no terrain file. */
     int Loaded();
 

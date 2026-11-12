@@ -40,8 +40,8 @@ namespace oot::menu {
         int s_Combo;
         u64 OpenCombo() { return Combos[s_Combo].hold | pad::Down; }
 
-        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces, Travel, Inventory, Platform, LinkPos, LinkMove, LinkVoid, LinkStuff };
-        constexpr int PageCount = int(Page::LinkStuff) + 1;
+        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces, Travel, Inventory, Platform, LinkPos, LinkMove, LinkVoid, LinkStuff, Ground };
+        constexpr int PageCount = int(Page::Ground) + 1;
 
         bool s_Open;
         bool s_PendingRecord;
@@ -87,7 +87,10 @@ namespace oot::menu {
         /* Link page items. */
         enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkSling, LinkLightReact, LinkMagic, LinkArrows, LinkAge, LinkRescan, LinkPlatform, LinkItems };
         /* The Link page is a hub; its items live on four sub-pages. */
-        enum LinkHubItem { HubPos, HubMove, HubVoid, HubStuff, HubRescan, HubItems };
+        enum LinkHubItem { HubPos, HubGround, HubMove, HubVoid, HubStuff, HubRescan, HubItems };
+        constexpr int GroundShown = 12;
+        terrain::Spot s_Ground[GroundShown];
+        int s_GroundCount;
         constexpr LinkItem LinkPosItems[] = {LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2};
         constexpr LinkItem LinkMoveItems[] = {LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkPlatform};
         constexpr LinkItem LinkVoidItems[] = {LinkNoVoid, LinkVoidGrid};
@@ -179,6 +182,7 @@ namespace oot::menu {
                 case Page::Settings: return SetItems;
                 case Page::Tas: return 4 + (s_FileCount > 0 ? s_FileCount : 0);
                 case Page::Link: return HubItems;
+                case Page::Ground: return 1 + (s_GroundCount > 0 ? s_GroundCount : 0);
                 case Page::LinkPos: return int(sizeof(LinkPosItems) / sizeof(LinkPosItems[0]));
                 case Page::LinkMove: return int(sizeof(LinkMoveItems) / sizeof(LinkMoveItems[0]));
                 case Page::LinkVoid: return int(sizeof(LinkVoidItems) / sizeof(LinkVoidItems[0]));
@@ -476,6 +480,7 @@ namespace oot::menu {
                     break;
                 case Page::Link:
                     if (s_Cursor == HubPos) Enter(Page::LinkPos);
+                    else if (s_Cursor == HubGround) Enter(Page::Ground);
                     else if (s_Cursor == HubMove) Enter(Page::LinkMove);
                     else if (s_Cursor == HubVoid) Enter(Page::LinkVoid);
                     else if (s_Cursor == HubStuff) Enter(Page::LinkStuff);
@@ -564,6 +569,18 @@ namespace oot::menu {
                 case Page::Inventory:
                     SetStatus(inventory::Activate(s_Cursor));
                     break;
+                case Page::Ground:
+                    if (s_Cursor == 0) {
+                        int n = sizeof(TerrainRanges) / sizeof(TerrainRanges[0]), i = 0;
+                        while (i < n && TerrainRanges[i] <= int(terrain::Range())) i++;
+                        terrain::SetRange(float(TerrainRanges[i % n]));
+                        SaveSettings();
+                    } else if (s_Cursor - 1 < s_GroundCount) {
+                        const auto& g = s_Ground[s_Cursor - 1];
+                        float p[3] = {g.pos[0], g.pos[1] + 0.1f, g.pos[2]};
+                        SetStatus(game::Teleport(p) ? "teleported onto that ground" : "physics scan running, try again");
+                    }
+                    break;
                 case Page::Platform:
                     if (s_Cursor == PlatPlace) platform::Place();
                     else if (s_Cursor == PlatRemove) platform::RemoveAll();
@@ -582,7 +599,7 @@ namespace oot::menu {
         void Back() {
             if (s_Page == Page::Main) Toggle();
             else if (s_Page == Page::Collision || s_Page == Page::ViewZones || s_Page == Page::ViewSurfaces) Enter(Page::View);
-            else if (s_Page == Page::LinkPos || s_Page == Page::LinkMove || s_Page == Page::LinkVoid || s_Page == Page::LinkStuff) Enter(Page::Link);
+            else if (s_Page == Page::Ground || s_Page == Page::LinkPos || s_Page == Page::LinkMove || s_Page == Page::LinkVoid || s_Page == Page::LinkStuff) Enter(Page::Link);
             else if (s_Page == Page::Platform) Enter(s_PlatformBack);
             else Enter(Page::Main);
         }
@@ -697,6 +714,7 @@ namespace oot::menu {
                     overlay::Put(2, row++, h.b, Gray);
                     if (s_Page == Page::Link) {
                         Item(row++, HubPos, "Positions (save / load)...");
+                        Item(row++, HubGround, "Ground nearby (where Link can stand, xyz)...");
                         Item(row++, HubMove, "Movement (moon jump, air jump, hover, platform)...");
                         Item(row++, HubVoid, "Void (no void-out, void grid, void anchor)...");
                         Item(row++, HubStuff, "Items and stats (health, magic, arrows, age, enemy HP)...");
@@ -882,6 +900,31 @@ namespace oot::menu {
                         Item(row++, SurfCat0 + k, c.b, on ? CatColors[k] : Gray);
                     }
                     overlay::Put(2, row++, "grass green, sand, stone gray, wood brown, metal blue", Gray);
+                    break;
+                }
+                case Page::Ground: {
+                    overlay::Put(1, row++, "Ground nearby: where Link can stand (A teleports there)", Yellow);
+                    overlay::Put(2, row++, "map collision, slope under 50 deg, not a slip floor; moving objects not included", Gray);
+                    auto li = game::ReadLink();
+                    char map[64];
+                    if (li.valid && gamedata::GetString(gamedata::StrMap, map, sizeof(map))) {
+                        terrain::Update(map, li.pos);
+                        s_GroundCount = terrain::Standable(li.pos, terrain::Range(), s_Ground, GroundShown);
+                    } else s_GroundCount = 0;
+                    Fmt r; r.S("Range: ").I(int(terrain::Range())).S(" m");
+                    if (terrain::Loaded() < 0) r.S("  (no terrain file for this map)");
+                    Item(row++, 0, r.b);
+                    float pts[GroundShown][3];
+                    for (int i = 0; i < s_GroundCount; i++) {
+                        const auto& g = s_Ground[i];
+                        memcpy(pts[i], g.pos, sizeof(pts[i]));
+                        Fmt f; f.I(i + 1).S(". ").F(g.pos[0], 2).S(", ").F(g.pos[1], 2).S(", ").F(g.pos[2], 2)
+                            .S("  ").F(g.dist, 1).S(" m  dy ").F(li.valid ? g.pos[1] - li.pos[1] : 0, 1).S("  ").I(int(g.deg + 0.5f)).S(" deg  ").S(terrain::MaterialName(g.material));
+                        Item(row++, i + 1, f.b, i == 0 && g.dist < 0.3f ? Gray : Green);
+                    }
+                    if (!s_GroundCount) overlay::Put(2, row++, "nothing standable in range", Red);
+                    else overlay::Put(2, row++, "in game: green cross + post on each, N bars above = list number", Gray);
+                    collview::SetMarkers(pts, s_GroundCount);
                     break;
                 }
                 case Page::Platform: {

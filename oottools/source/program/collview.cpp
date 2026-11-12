@@ -59,6 +59,10 @@ namespace oot::collview {
         int s_MapEnum = -1;
         int s_EvalEnum;
         bool s_ShowInactive = true;
+        constexpr int MaxMarkers = 16;
+        float s_Markers[MaxMarkers][3];
+        int s_MarkerCount;
+        u32 s_MarkerFrame, s_DrawFrame;
         char s_Map[64];
         char s_LoadedMap[64];
         u32 s_Frame;
@@ -371,6 +375,12 @@ namespace oot::collview {
     const char* FloorText() { return s_FloorText[0] ? s_FloorText : "?"; }
     int Loaded() { return s_MapCount == -1 ? -1 : s_EdgeCount; }
     int Drawn() { return s_Drawn; }
+    void SetMarkers(const float (*pts)[3], int n) {
+        s_MarkerCount = n < MaxMarkers ? n : MaxMarkers;
+        memcpy(s_Markers, pts, s_MarkerCount * sizeof(s_Markers[0]));
+        s_MarkerFrame = s_DrawFrame;
+    }
+
     void SetShowInactive(bool on) { s_ShowInactive = on; }
     bool ShowInactive() { return s_ShowInactive; }
 
@@ -474,8 +484,10 @@ namespace oot::collview {
     }
 
     void OnFrameInner() {
+        s_DrawFrame++;
+        const bool marks = s_MarkerCount > 0 && s_DrawFrame - s_MarkerFrame <= 2;
         const bool live = voidmap::LiveOn(), hp = enemyhp::Enabled(), plat = platform::Count() > 0;
-        if (!s_Enabled && !live && !hp && !plat) {
+        if (!s_Enabled && !live && !hp && !plat && !marks) {
             if (s_WasDrawing) { overlay::WireClear(); s_WasDrawing = false; }
             s_Drawn = 0;
             return;
@@ -510,6 +522,23 @@ namespace oot::collview {
         overlay::SetWireColor(PlatformColor, 0xFFFFFF00);
         if (live) DrawLiveGrid(P);
         if (hp) DrawEnemyHp(P);
+        if (marks) {
+            /* numbered like the list: k+1 short bars above spot k */
+            for (int i = 0; i < s_MarkerCount; i++) {
+                const float* m = s_Markers[i];
+                float a[3] = {m[0] - 0.4f, m[1], m[2]}, b[3] = {m[0] + 0.4f, m[1], m[2]};
+                float c[3] = {m[0], m[1], m[2] - 0.4f}, d[3] = {m[0], m[1], m[2] + 0.4f};
+                float top[3] = {m[0], m[1] + 1.5f, m[2]};
+                DrawEdge(P, a, b, terrain::ProbeGreen);
+                DrawEdge(P, c, d, terrain::ProbeGreen);
+                DrawEdge(P, m, top, terrain::ProbeGreen);
+                for (int k = 0; k <= i && k < 9; k++) {
+                    float y = m[1] + 1.6f + k * 0.15f;
+                    float l[3] = {m[0] - 0.15f, y, m[2]}, r[3] = {m[0] + 0.15f, y, m[2]};
+                    DrawEdge(P, l, r, terrain::ProbeGreen);
+                }
+            }
+        }
         if (plat) {
             platform::Box b[platform::Max];
             int n = platform::Boxes(b, platform::Max);
