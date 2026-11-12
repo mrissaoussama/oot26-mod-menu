@@ -8,8 +8,8 @@
    (camera hook), never from the present thread. */
 namespace oot::spawn {
 
-    /* Queues a spawn. Returns false if the queue is full or the name is empty. */
-    bool Request(const char* name, const float pos[3]);
+    /* Queues a spawn, optionally scaled. Returns false if the queue is full or the name is empty. */
+    bool Request(const char* name, const float pos[3], const float scale[3] = nullptr);
     /* Spawn point dist units in front of Link (camera forward on the ground plane), at his height + up. */
     bool InFrontOfLink(float dist, float up, float out[3]);
 

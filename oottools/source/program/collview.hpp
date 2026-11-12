@@ -37,6 +37,14 @@ namespace oot::collview {
     bool FloorHighlight();
     const char* FloorText();
 
+    /* Zones switched by GameData (geom.bin version 2), e.g. the castle escape's void zones per escape step:
+       off ones drawn grey when shown, ones that depend on triggers yellow. */
+    void SetShowInactive(bool on);
+    bool ShowInactive();
+    /* Current value of the step enum this map's zones check ("Step07"), nullptr when they check none. */
+    const char* StepText();
+    void ZoneCounts(int* on, int* off, int* unknown);
+
     const char* Map();
     int Loaded();      /* edges loaded for the map, -1 if geom.bin is missing */
     int Drawn();       /* edges drawn last frame */

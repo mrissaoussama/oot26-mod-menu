@@ -25,6 +25,7 @@
 #include "slingshot.hpp"
 #include "lightreact.hpp"
 #include "inventory.hpp"
+#include "platform.hpp"
 #include "mem.hpp"
 #include <cstring>
 
@@ -39,7 +40,7 @@ namespace oot::menu {
         int s_Combo;
         u64 OpenCombo() { return Combos[s_Combo].hold | pad::Down; }
 
-        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces, Travel, Inventory };
+        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces, Travel, Inventory, Platform };
 
         bool s_Open;
         bool s_PendingRecord;
@@ -59,7 +60,7 @@ namespace oot::menu {
         int s_CollShown;
 
         /* Collision view page. */
-        enum ViewItem { ViewOn, ViewRange, ViewWidth, ViewFloor, ViewZonesItem, ViewSurfacesItem, ViewPieces, ViewItems };
+        enum ViewItem { ViewOn, ViewRange, ViewWidth, ViewFloor, ViewInactive, ViewZonesItem, ViewSurfacesItem, ViewPieces, ViewItems };
         enum SurfItem { SurfRange, SurfFill, SurfStride, SurfProbe, SurfCat0, SurfItems = SurfCat0 + terrain::CatCount };
         constexpr int FillRanges[] = {0, 3, 6, 10, 15};
         constexpr int Ranges[] = {20, 40, 80, 150};
@@ -77,6 +78,10 @@ namespace oot::menu {
         constexpr int Slots = 3;
         float s_Slots[Slots][3];
         bool s_SlotUsed[Slots];
+
+        /* Platform page. */
+        enum PlatformItem { PlatPlace, PlatSize, PlatRemove, PlatItems };
+        constexpr int PlatSizes[] = {2, 4, 8, 16};
 
         /* Link page items. */
         enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkSling, LinkLightReact, LinkMagic, LinkArrows, LinkAge, LinkRescan, LinkItems };
@@ -139,7 +144,8 @@ namespace oot::menu {
 
         int ItemCount() {
             switch (s_Page) {
-                case Page::Main: return 12;
+                case Page::Main: return 13;
+                case Page::Platform: return PlatItems;
                 case Page::Inventory: return inventory::Count();
                 case Page::View: return ViewItems;
                 case Page::ViewZones: return collview::KindCount;
@@ -176,6 +182,8 @@ namespace oot::menu {
             settings::SetInt("view_range", int(collview::Range()));
             settings::SetInt("view_width", collview::Thickness());
             settings::SetInt("view_floor", collview::FloorHighlight());
+            settings::SetInt("view_inactive", collview::ShowInactive());
+            settings::SetInt("platform_size", int(platform::Size()));
             settings::SetInt("terrain_mask", int(terrain::Mask()));
             settings::SetInt("terrain_range", int(terrain::Range()));
             settings::SetInt("fill_range", int(collview::FillRange()));
@@ -271,6 +279,8 @@ namespace oot::menu {
             collview::SetRange(float(settings::GetInt("view_range", 40)));
             collview::SetThickness(settings::GetInt("view_width", 2));
             collview::SetFloorHighlight(settings::GetInt("view_floor", 1));
+            collview::SetShowInactive(settings::GetInt("view_inactive", 1));
+            platform::SetSize(float(settings::GetInt("platform_size", 4)));
             terrain::SetMask(u32(settings::GetInt("terrain_mask", int(terrain::Mask()))));
             terrain::SetRange(float(settings::GetInt("terrain_range", 12)));
             collview::SetFillRange(float(settings::GetInt("fill_range", 0)));
@@ -331,6 +341,7 @@ namespace oot::menu {
                     else if (s_Cursor == 8) Enter(Page::Watches);
                     else if (s_Cursor == 9) Enter(Page::Settings);
                     else if (s_Cursor == 10) Enter(Page::Inventory);
+                    else if (s_Cursor == 11) Enter(Page::Platform);
                     else Toggle();
                     break;
                 case Page::Tas:
@@ -374,6 +385,7 @@ namespace oot::menu {
                         collview::SetRange(float(Ranges[i % n]));
                     } else if (s_Cursor == ViewWidth) collview::SetThickness(collview::Thickness() % 4 + 1);
                     else if (s_Cursor == ViewFloor) collview::SetFloorHighlight(!collview::FloorHighlight());
+                    else if (s_Cursor == ViewInactive) collview::SetShowInactive(!collview::ShowInactive());
                     else if (s_Cursor == ViewZonesItem) { Enter(Page::ViewZones); break; }
                     else if (s_Cursor == ViewSurfacesItem) { Enter(Page::ViewSurfaces); break; }
                     else if (s_Cursor == ViewPieces) { Enter(Page::Collision); break; }
@@ -511,6 +523,17 @@ namespace oot::menu {
                 case Page::Inventory:
                     SetStatus(inventory::Activate(s_Cursor));
                     break;
+                case Page::Platform:
+                    if (s_Cursor == PlatPlace) platform::Place();
+                    else if (s_Cursor == PlatRemove) platform::RemoveAll();
+                    else {
+                        int n = sizeof(PlatSizes) / sizeof(PlatSizes[0]), i = 0;
+                        while (i < n && PlatSizes[i] <= int(platform::Size())) i++;
+                        platform::SetSize(float(PlatSizes[i % n]));
+                        SaveSettings();
+                    }
+                    SetStatus(platform::Status());
+                    break;
                 default: break;
             }
         }
@@ -607,7 +630,8 @@ namespace oot::menu {
                     Item(row++, 8, "Watches");
                     Item(row++, 9, "Settings");
                     Item(row++, 10, "Inventory (give items, upgrades, songs, quest items)");
-                    Item(row++, 11, "Close");
+                    Item(row++, 11, platform::Count() ? "Platform (invisible floor): placed" : "Platform (invisible floor)", platform::Count() ? Green : White);
+                    Item(row++, 12, "Close");
                     break;
                 case Page::Link: {
                     overlay::Put(1, row++, "Link", Yellow);
@@ -745,6 +769,16 @@ namespace oot::menu {
                     Fmt r; r.S("Zone range: ").I(int(collview::Range())).S(" units (camera in freecam)"); Item(row++, ViewRange, r.b);
                     Fmt w; w.S("Line width: ").I(collview::Thickness()); Item(row++, ViewWidth, w.b);
                     Item(row++, ViewFloor, collview::FloorHighlight() ? "Highlight floor under Link: on" : "Highlight floor under Link: off");
+                    Item(row++, ViewInactive, collview::ShowInactive() ? "Zones switched off right now: shown grey" : "Zones switched off right now: hidden");
+                    {
+                        int on, off, unk;
+                        collview::ZoneCounts(&on, &off, &unk);
+                        if (on + off + unk) {
+                            Fmt z; z.S("void tops: ").I(on).S(" on (red grid)  ").I(off).S(" off  ").I(unk).S(" depend on triggers (yellow)");
+                            if (const char* st = collview::StepText()) z.S("  step ").S(st);
+                            overlay::Put(2, row++, z.b, Gray);
+                        }
+                    }
                     Item(row++, ViewZonesItem, "Walls and zones (void, loading, ...)...");
                     Item(row++, ViewSurfacesItem, "Surfaces (floor types, hazards, ...)...");
                     Item(row++, ViewPieces, "Collision pieces (switch off / restore)...");
@@ -786,6 +820,18 @@ namespace oot::menu {
                         Item(row++, SurfCat0 + k, c.b, on ? CatColors[k] : Gray);
                     }
                     overlay::Put(2, row++, "grass green, sand, stone gray, wood brown, metal blue", Gray);
+                    break;
+                }
+                case Page::Platform: {
+                    overlay::Put(1, row++, "Platform: invisible floor Link can stand on", Yellow);
+                    overlay::Put(2, row++, "FldObj_AirWall_Player spawned flat under Link's feet, outlined in cyan.", Gray);
+                    overlay::Put(2, row++, "Gone after a map change. Up to 8.", Gray);
+                    Fmt c; c.S("placed: ").I(platform::Count());
+                    overlay::Put(2, row++, c.b, Gray);
+                    Item(row++, PlatPlace, "Place under Link");
+                    Fmt sz; sz.S("Size: ").I(int(platform::Size())).S(" x ").I(int(platform::Size())).S(" m");
+                    Item(row++, PlatSize, sz.b);
+                    Item(row++, PlatRemove, "Remove all (runs an actor scan first)", platform::Count() ? White : Gray);
                     break;
                 }
                 case Page::Collision: {
@@ -1056,6 +1102,7 @@ namespace oot::menu {
         gear::OnFrame();
         actors::Step(32ull << 20);
         collision::Step(32ull << 20);
+        platform::Tick();
         u64 now = pad::LatestReal().buttons;
         static u64 s_ComboPrev;
         static u64 s_ComboPrev2;

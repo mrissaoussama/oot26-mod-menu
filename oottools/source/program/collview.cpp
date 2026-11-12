@@ -8,6 +8,7 @@
 #include "abyss.hpp"
 #include "voidmap.hpp"
 #include "enemyhp.hpp"
+#include "platform.hpp"
 #include "log.hpp"
 #include <cstring>
 
@@ -24,14 +25,40 @@ namespace oot::collview {
         constexpr int MaxMaps = 128;
         constexpr int MaxEdges = 24576;
 
-        struct MapEntry { char name[48]; u32 offset; u32 count; };
-        struct Edge { float a[3]; float b[3]; u8 kind; u8 pad[3]; };
-        static_assert(sizeof(MapEntry) == 56 && sizeof(Edge) == 28);
+        constexpr int MaxFaces = 2048;
+        constexpr int MaxConds = 512;
+        constexpr int MaxEnums = 8, MaxEnumValues = 32;
+        constexpr int InactiveColor = 46, PlatformColor = 47;
+
+        struct MapEntryV1 { char name[48]; u32 offset; u32 count; };
+        struct MapEntry { char name[48]; u32 offset; u32 count; u32 faceOffset; u32 faceCount; };
+        /* cond: index into the condition table, 0 = always (version 1 files have 0 there). */
+        struct Edge { float a[3]; float b[3]; u8 kind; u8 pad; u16 cond; };
+        /* Top side of a void zone, drawn as a grid. */
+        struct Face { float v[9]; u8 kind; u8 pad; u16 cond; };
+        static_assert(sizeof(MapEntryV1) == 56 && sizeof(MapEntry) == 64 && sizeof(Edge) == 28 && sizeof(Face) == 40);
+        struct EnumInfo { u32 hash; u32 count; u32 values[MaxEnumValues]; char names[MaxEnumValues][12]; };
 
         MapEntry s_Index[MaxMaps];
         int s_MapCount = -2; /* -2 not read, -1 missing */
         Edge s_Edges[MaxEdges];
         int s_EdgeCount = -1;
+        Face s_Faces[MaxFaces];
+        int s_FaceCount;
+
+        /* Conditions (geom.bin version 2): GameData checks that switch zones on and off, e.g. the castle escape steps. */
+        u8 s_CondBlob[16384];
+        const u8* s_Code;
+        u32 s_CodeSize;
+        u32 s_CondOff[MaxConds];
+        int s_CondCount;
+        EnumInfo s_Enums[MaxEnums];
+        int s_EnumCount;
+        u8 s_CondState[MaxConds]; /* 0 off, 1 on, 2 unknown */
+        bool s_CondUsed[MaxConds];
+        int s_MapEnum = -1;
+        int s_EvalEnum;
+        bool s_ShowInactive = true;
         char s_Map[64];
         char s_LoadedMap[64];
         u32 s_Frame;
@@ -59,16 +86,112 @@ namespace oot::collview {
 
         u32 Dim(u32 c) { return 0xFF000000 | ((c >> 1) & 0x007F7F7F); }
 
+        u32 U32(const u8* p) { u32 v; memcpy(&v, p, 4); return v; }
+
+        /* Condition block: u32 enums, enums x {hash, count, count x {value hash, name[12]}}, u32 conds, offsets, code. */
+        void LoadConds(u32 offset, u32 size) {
+            s_CondCount = s_EnumCount = 0;
+            if (!size || size > sizeof(s_CondBlob) || sdfs::ReadAt(Path, offset, s_CondBlob, size) != s64(size)) return;
+            const u8 *p = s_CondBlob, *end = s_CondBlob + size;
+            u32 ne = U32(p); p += 4;
+            for (u32 i = 0; i < ne && p + 8 <= end; i++) {
+                u32 h = U32(p), c = U32(p + 4);
+                p += 8;
+                if (p + c * 16 > end) return;
+                if (s_EnumCount < MaxEnums && c <= u32(MaxEnumValues)) {
+                    EnumInfo& e = s_Enums[s_EnumCount++];
+                    e.hash = h;
+                    e.count = c;
+                    for (u32 k = 0; k < c; k++) { e.values[k] = U32(p + k * 16); memcpy(e.names[k], p + k * 16 + 4, 12); e.names[k][11] = 0; }
+                }
+                p += c * 16;
+            }
+            if (p + 4 > end) return;
+            u32 nc = U32(p); p += 4;
+            if (p + nc * 4 > end) return;
+            int n = nc < u32(MaxConds) ? int(nc) : MaxConds;
+            for (int i = 0; i < n; i++) s_CondOff[i] = U32(p + i * 4);
+            s_Code = p + nc * 4;
+            s_CodeSize = u32(end - s_Code);
+            s_CondCount = n;
+            Line l; l << "[oottools] collview: conditions "; l.Dec(s_CondCount) << ", enums "; l.Dec(s_EnumCount);
+        }
+
+        /* 0 false, 1 true, 2 unknown (GameData not readable, or a check the file can't express). */
+        int Eval(const u8*& p, const u8* end, int depth) {
+            if (p >= end || depth > 32) return 2;
+            u8 op = *p++;
+            switch (op) {
+                case 0x01: return 1;
+                case 0x02: return 0;
+                case 0x10: {
+                    if (p + 9 > end) { p = end; return 2; }
+                    u8 ei = p[0];
+                    u32 tm = U32(p + 1), fm = U32(p + 5);
+                    p += 9;
+                    u32 v = 0;
+                    if (ei >= s_EnumCount || !gamedata::Get(gamedata::Enum, s_Enums[ei].hash, &v)) return 2;
+                    s_EvalEnum = ei;
+                    for (u32 k = 0; k < s_Enums[ei].count; k++)
+                        if (s_Enums[ei].values[k] == v) return (tm >> k) & 1 ? 1 : (fm >> k) & 1 ? 0 : 2;
+                    return 2;
+                }
+                case 0x11: {
+                    if (p + 4 > end) { p = end; return 2; }
+                    u32 h = U32(p), v = 0;
+                    p += 4;
+                    return gamedata::Get(gamedata::Bool, h, &v) ? (v ? 1 : 0) : 2;
+                }
+                case 0x20:
+                case 0x21: {
+                    if (p >= end) return 2;
+                    int n = *p++, r = op == 0x20 ? 1 : 0;
+                    for (int i = 0; i < n; i++) {
+                        int x = Eval(p, end, depth + 1);
+                        if (op == 0x20) r = (r == 0 || x == 0) ? 0 : (r == 2 || x == 2) ? 2 : 1;
+                        else r = (r == 1 || x == 1) ? 1 : (r == 2 || x == 2) ? 2 : 0;
+                    }
+                    return r;
+                }
+                case 0x22: {
+                    int x = Eval(p, end, depth + 1);
+                    return x == 2 ? 2 : 1 - x;
+                }
+                default: return 2;
+            }
+        }
+
+        void UpdateConds() {
+            for (int i = 1; i < s_CondCount; i++) {
+                if (!s_CondUsed[i] || s_CondOff[i] >= s_CodeSize) continue;
+                const u8* p = s_Code + s_CondOff[i];
+                s_EvalEnum = -1;
+                s_CondState[i] = u8(Eval(p, s_Code + s_CodeSize, 0));
+                if (s_EvalEnum >= 0) s_MapEnum = s_EvalEnum;
+            }
+        }
+
+        int CondState(u16 c) { return c == 0 ? 1 : c < s_CondCount ? s_CondState[c] : 2; }
+
         bool ReadIndex() {
             if (s_MapCount != -2) return s_MapCount > 0;
             struct { char magic[4]; u32 version, maps; } h{};
-            if (sdfs::ReadAt(Path, 0, &h, sizeof(h)) != sizeof(h) || memcmp(h.magic, "OTGM", 4) != 0 || h.version != 1) {
+            if (sdfs::ReadAt(Path, 0, &h, sizeof(h)) != sizeof(h) || memcmp(h.magic, "OTGM", 4) != 0 || (h.version != 1 && h.version != 2)) {
                 s_MapCount = -1;
                 Line l; l << "[oottools] collview: " << Path << " missing or invalid";
                 return false;
             }
             int n = h.maps < u32(MaxMaps) ? int(h.maps) : MaxMaps;
-            if (sdfs::ReadAt(Path, sizeof(h), s_Index, u64(n) * sizeof(MapEntry)) != s64(n * sizeof(MapEntry))) { s_MapCount = -1; return false; }
+            if (h.version == 1) {
+                static MapEntryV1 v1[MaxMaps];
+                if (sdfs::ReadAt(Path, sizeof(h), v1, u64(n) * sizeof(MapEntryV1)) != s64(n * sizeof(MapEntryV1))) { s_MapCount = -1; return false; }
+                for (int i = 0; i < n; i++) { memcpy(s_Index[i].name, v1[i].name, 48); s_Index[i].offset = v1[i].offset; s_Index[i].count = v1[i].count; s_Index[i].faceOffset = s_Index[i].faceCount = 0; }
+            } else {
+                u32 cond[2] = {};
+                if (sdfs::ReadAt(Path, sizeof(h), cond, sizeof(cond)) != sizeof(cond) ||
+                    sdfs::ReadAt(Path, sizeof(h) + sizeof(cond), s_Index, u64(n) * sizeof(MapEntry)) != s64(n * sizeof(MapEntry))) { s_MapCount = -1; return false; }
+                LoadConds(cond[0], cond[1]);
+            }
             s_MapCount = n;
             return true;
         }
@@ -76,15 +199,26 @@ namespace oot::collview {
         void LoadMap() {
             Copy(s_LoadedMap, s_Map, sizeof(s_LoadedMap));
             s_EdgeCount = 0;
+            s_FaceCount = 0;
+            s_MapEnum = -1;
+            memset(s_CondUsed, 0, sizeof(s_CondUsed));
             if (!ReadIndex()) { s_EdgeCount = -1; return; }
             for (int i = 0; i < s_MapCount; i++) {
                 if (strncmp(s_Index[i].name, s_Map, sizeof(s_Index[i].name)) != 0) continue;
                 u32 n = s_Index[i].count < u32(MaxEdges) ? s_Index[i].count : u32(MaxEdges);
                 s64 got = sdfs::ReadAt(Path, s_Index[i].offset, s_Edges, u64(n) * sizeof(Edge));
                 s_EdgeCount = got > 0 ? int(got / sizeof(Edge)) : 0;
+                u32 nf = s_Index[i].faceCount < u32(MaxFaces) ? s_Index[i].faceCount : u32(MaxFaces);
+                if (nf) {
+                    got = sdfs::ReadAt(Path, s_Index[i].faceOffset, s_Faces, u64(nf) * sizeof(Face));
+                    s_FaceCount = got > 0 ? int(got / sizeof(Face)) : 0;
+                }
                 break;
             }
-            Line l; l << "[oottools] collview: map " << s_Map << " edges "; l.Dec(s_EdgeCount);
+            for (int i = 0; i < s_EdgeCount; i++) if (s_Edges[i].cond < MaxConds) s_CondUsed[s_Edges[i].cond] = true;
+            for (int i = 0; i < s_FaceCount; i++) if (s_Faces[i].cond < MaxConds) s_CondUsed[s_Faces[i].cond] = true;
+            UpdateConds();
+            Line l; l << "[oottools] collview: map " << s_Map << " edges "; l.Dec(s_EdgeCount) << " void tops "; l.Dec(s_FaceCount);
         }
 
         void SetPalette() {
@@ -130,6 +264,56 @@ namespace oot::collview {
             if (x0 < -lim || x0 > lim || y0 < -lim || y0 > lim || x1 < -lim || x1 > lim || y1 < -lim || y1 > lim) return;
             overlay::WireLine(x0, y0, x1, y1, color);
             s_Drawn++;
+        }
+
+        /* Grid lines `step` apart in x and z across a (near horizontal) triangle, only within r of the center:
+           reads as a surface in perspective, which screen stripes on huge zones don't. */
+        int GridTri(const Proj& P, const float* t, float step, const float c[3], float r, int color, int budget) {
+            int drawn = 0;
+            for (int axis = 0; axis <= 2 && drawn < budget; axis += 2) {
+                int other = 2 - axis;
+                float lo = t[axis], hi = t[axis];
+                for (int k = 1; k < 3; k++) { if (t[k * 3 + axis] < lo) lo = t[k * 3 + axis]; if (t[k * 3 + axis] > hi) hi = t[k * 3 + axis]; }
+                if (lo < c[axis] - r) lo = c[axis] - r;
+                if (hi > c[axis] + r) hi = c[axis] + r;
+                if (lo > hi) continue;
+                for (float v = float(s64(lo / step + (lo > 0 ? 1 : 0))) * step; v <= hi && drawn < budget; v += step) {
+                    float pts[2][3];
+                    int n = 0;
+                    for (int k = 0; k < 3 && n < 2; k++) {
+                        const float *a = t + k * 3, *b = t + ((k + 1) % 3) * 3;
+                        float da = a[axis] - v, db = b[axis] - v;
+                        if ((da > 0) == (db > 0) || da == db) continue;
+                        float s = da / (da - db);
+                        for (int j = 0; j < 3; j++) pts[n][j] = a[j] + (b[j] - a[j]) * s;
+                        n++;
+                    }
+                    if (n < 2) continue;
+                    /* clamp along the other axis to the range square */
+                    float o0 = pts[0][other], o1 = pts[1][other], d = o1 - o0;
+                    float s0 = 0, s1 = 1;
+                    if (d != 0) {
+                        float a0 = (c[other] - r - o0) / d, a1 = (c[other] + r - o0) / d;
+                        if (a0 > a1) { float x = a0; a0 = a1; a1 = x; }
+                        if (a0 > s0) s0 = a0;
+                        if (a1 < s1) s1 = a1;
+                    } else if (o0 < c[other] - r || o0 > c[other] + r) continue;
+                    if (s0 >= s1) continue;
+                    float p0[3], p1[3];
+                    for (int j = 0; j < 3; j++) { p0[j] = pts[0][j] + (pts[1][j] - pts[0][j]) * s0; p1[j] = pts[0][j] + (pts[1][j] - pts[0][j]) * s1; }
+                    DrawEdge(P, p0, p1, color);
+                    drawn++;
+                }
+            }
+            return drawn;
+        }
+
+        void DrawBox(const Proj& P, const float lo[3], const float hi[3], int color) {
+            float c[8][3];
+            for (int i = 0; i < 8; i++) { c[i][0] = i & 1 ? hi[0] : lo[0]; c[i][1] = i & 2 ? hi[1] : lo[1]; c[i][2] = i & 4 ? hi[2] : lo[2]; }
+            for (int i = 0; i < 8; i++)
+                for (int b = 1; b < 8; b <<= 1)
+                    if (!(i & b)) DrawEdge(P, c[i], c[i | b], color);
         }
     }
 
@@ -187,6 +371,26 @@ namespace oot::collview {
     const char* FloorText() { return s_FloorText[0] ? s_FloorText : "?"; }
     int Loaded() { return s_MapCount == -1 ? -1 : s_EdgeCount; }
     int Drawn() { return s_Drawn; }
+    void SetShowInactive(bool on) { s_ShowInactive = on; }
+    bool ShowInactive() { return s_ShowInactive; }
+
+    const char* StepText() {
+        if (s_MapEnum < 0 || s_MapEnum >= s_EnumCount) return nullptr;
+        const EnumInfo& e = s_Enums[s_MapEnum];
+        u32 v = 0;
+        if (!gamedata::Get(gamedata::Enum, e.hash, &v)) return "?";
+        for (u32 k = 0; k < e.count; k++) if (e.values[k] == v) return e.names[k];
+        return "?";
+    }
+
+    void ZoneCounts(int* on, int* off, int* unknown) {
+        *on = *off = *unknown = 0;
+        /* a box zone has two top triangles */
+        for (int i = 0; i < s_FaceCount; i += 2) {
+            int st = CondState(s_Faces[i].cond);
+            (st == 1 ? *on : st == 0 ? *off : *unknown) += 1;
+        }
+    }
 
     void OnFrame() {
         u64 t0 = svcGetSystemTick();
@@ -270,8 +474,8 @@ namespace oot::collview {
     }
 
     void OnFrameInner() {
-        const bool live = voidmap::LiveOn(), hp = enemyhp::Enabled();
-        if (!s_Enabled && !live && !hp) {
+        const bool live = voidmap::LiveOn(), hp = enemyhp::Enabled(), plat = platform::Count() > 0;
+        if (!s_Enabled && !live && !hp && !plat) {
             if (s_WasDrawing) { overlay::WireClear(); s_WasDrawing = false; }
             s_Drawn = 0;
             return;
@@ -284,6 +488,7 @@ namespace oot::collview {
             if (gamedata::GetString(gamedata::StrMap, m, sizeof(m))) Copy(s_Map, m, sizeof(s_Map));
         }
         if (s_Map[0] && strncmp(s_Map, s_LoadedMap, sizeof(s_Map)) != 0) LoadMap();
+        else if ((s_Frame % 15) == 0) UpdateConds();
         freecam::View v;
         if (!freecam::ReadView(&v)) return;
         Proj P;
@@ -301,8 +506,19 @@ namespace oot::collview {
         overlay::SetWireColor(terrain::ProbeYellow, 0xFF00E0FF);
         overlay::SetWireColor(terrain::ProbeRed, 0xFF2020FF);
         overlay::SetWireColor(terrain::ProbeGrey, 0xFF808080);
+        overlay::SetWireColor(InactiveColor, 0xFF707070);
+        overlay::SetWireColor(PlatformColor, 0xFFFFFF00);
         if (live) DrawLiveGrid(P);
         if (hp) DrawEnemyHp(P);
+        if (plat) {
+            platform::Box b[platform::Max];
+            int n = platform::Boxes(b, platform::Max);
+            for (int i = 0; i < n; i++) {
+                float h = b[i].size * 0.5f;
+                float lo[3] = {b[i].pos[0] - h, b[i].pos[1], b[i].pos[2] - h}, hi[3] = {b[i].pos[0] + h, b[i].pos[1] + b[i].thick, b[i].pos[2] + h};
+                DrawBox(P, lo, hi, PlatformColor);
+            }
+        }
         if (!s_Enabled) return;
         float center[3];
         auto li = game::ReadLink();
@@ -379,11 +595,24 @@ namespace oot::collview {
                 DrawEdge(P, za, zb, col);
             }
         }
+        /* Tops of void zones that are on now: a red grid (yellow when it depends on something the file can't tell,
+           e.g. Link and Zelda standing in a trigger). */
+        if (s_Mask & (1u << Void)) {
+            int budget = 600;
+            for (int i = 0; i < s_FaceCount && budget > 0; i++) {
+                const Face& f = s_Faces[i];
+                int st = CondState(f.cond);
+                if (st == 0) continue;
+                budget -= GridTri(P, f.v, 2.0f, center, s_Range < 40 ? s_Range : 40, st == 1 ? f.kind * 2 : terrain::ProbeYellow, budget);
+            }
+        }
         if (s_EdgeCount <= 0) return;
         float r2 = s_Range * s_Range, half2 = r2 * 0.25f;
         for (int i = 0; i < s_EdgeCount; i++) {
             const Edge& e = s_Edges[i];
             if (!(s_Mask & (1u << e.kind))) continue;
+            int st = CondState(e.cond);
+            if (st == 0 && !s_ShowInactive) continue;
             float d2 = 1e30f;
             for (int k = 0; k < 3; k++) {
                 const float* p = k == 0 ? e.a : k == 1 ? e.b : nullptr;
@@ -394,7 +623,7 @@ namespace oot::collview {
                 if (d < d2) d2 = d;
             }
             if (d2 > r2) continue;
-            DrawEdge(P, e.a, e.b, e.kind * 2 + (d2 > half2 ? 1 : 0));
+            DrawEdge(P, e.a, e.b, st == 0 ? InactiveColor : st == 2 ? terrain::ProbeYellow : e.kind * 2 + (d2 > half2 ? 1 : 0));
         }
     }
 

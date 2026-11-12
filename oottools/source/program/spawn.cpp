@@ -30,7 +30,7 @@ namespace oot::spawn {
                                   void* param, void* unk7, bool sync, u32* outStatus, void** outRes);
 
         enum Op : u8 { OpSpawn, OpGive, OpRemove, OpCall };
-        struct Pending { char name[96]; float pos[3]; Op op; bool equip; u64 fn, a0, a1; };
+        struct Pending { char name[96]; float pos[3]; float scale[3]; bool scaled; Op op; bool equip; u64 fn, a0, a1; };
         /* sead fixed string as the pouch code takes it: {char* top; s32 size; char buf[0x80]} with buf at +0x10. */
         struct PouchName { char* top; s32 size; u32 pad; char buf[0x80]; };
         constexpr u64 AddPouch = 0x110d570, AddPouchNotify = 0x110d0b0, RemovePouch = 0x33a4fa0;
@@ -54,7 +54,7 @@ namespace oot::spawn {
     }
 
     namespace {
-        bool Push(const char* name, const float* pos, Op op, bool equip, u64 fn = 0, u64 a0 = 0, u64 a1 = 0) {
+        bool Push(const char* name, const float* pos, Op op, bool equip, u64 fn = 0, u64 a0 = 0, u64 a1 = 0, const float* scale = nullptr) {
             if (!name || !name[0]) return false;
             int t = s_Tail.load();
             if ((t + 1) % QueueSize == s_Head.load()) return false;
@@ -63,6 +63,8 @@ namespace oot::spawn {
             for (; name[i] && i < 95; i++) p.name[i] = name[i];
             p.name[i] = 0;
             if (pos) memcpy(p.pos, pos, sizeof(p.pos));
+            p.scaled = scale != nullptr;
+            if (scale) memcpy(p.scale, scale, sizeof(p.scale));
             p.op = op;
             p.equip = equip;
             p.fn = fn; p.a0 = a0; p.a1 = a1;
@@ -100,8 +102,8 @@ namespace oot::spawn {
     bool Give(const char* item, bool equip) { return Push(item, nullptr, OpGive, equip); }
     bool Remove(const char* item) { return Push(item, nullptr, OpRemove, false); }
 
-    bool Request(const char* name, const float pos[3]) {
-        if (!Push(name, pos, OpSpawn, false)) return false;
+    bool Request(const char* name, const float pos[3], const float scale[3]) {
+        if (!Push(name, pos, OpSpawn, false, 0, 0, 0, scale)) return false;
         SetStatus("queued ", name);
         return true;
     }
@@ -135,8 +137,9 @@ namespace oot::spawn {
             memcpy(a.pos, p.pos, sizeof(a.pos));
             a.rot[0] = a.rot[4] = a.rot[8] = 1.0f;
             a.scale[0] = a.scale[1] = a.scale[2] = 1.0f;
+            if (p.scaled) memcpy(a.scale, p.scale, sizeof(a.scale));
             a.link = "";
-            a.apply = 3;
+            a.apply = p.scaled ? 7 : 3;
             const char* name = p.name;
             u32 status = 0xFFFFFFFF;
             auto fn = reinterpret_cast<CreateFn>(m + RequestCreateActor);
