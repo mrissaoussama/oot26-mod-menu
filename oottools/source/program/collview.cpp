@@ -528,7 +528,7 @@ namespace oot::collview {
         }
         s_Proj = &P;
         terrain::Update(s_Map, center);
-        float fillRange = s_FillRange > 0 ? s_FillRange : terrain::ProbeView() ? 20.0f : 0.0f;
+        float fillRange = s_FillRange > 0 ? s_FillRange : terrain::ProbeView() || terrain::GripView() ? 20.0f : 0.0f;
         if (fillRange > 0) terrain::Fill(center, fillRange, FillTri);
         s_Drawn += terrain::Draw(center, [](const float a[3], const float b[3], int color) { DrawEdge(*s_Proj, a, b, color); });
         if (li.valid && (s_FloorFrame++ % 6) == 0) {

@@ -40,7 +40,8 @@ namespace oot::menu {
         int s_Combo;
         u64 OpenCombo() { return Combos[s_Combo].hold | pad::Down; }
 
-        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces, Travel, Inventory, Platform };
+        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces, Travel, Inventory, Platform, LinkPos, LinkMove, LinkVoid, LinkStuff };
+        constexpr int PageCount = int(Page::LinkStuff) + 1;
 
         bool s_Open;
         bool s_PendingRecord;
@@ -61,7 +62,7 @@ namespace oot::menu {
 
         /* Collision view page. */
         enum ViewItem { ViewOn, ViewRange, ViewWidth, ViewFloor, ViewInactive, ViewZonesItem, ViewSurfacesItem, ViewPieces, ViewItems };
-        enum SurfItem { SurfRange, SurfFill, SurfStride, SurfProbe, SurfCat0, SurfItems = SurfCat0 + terrain::CatCount };
+        enum SurfItem { SurfRange, SurfFill, SurfStride, SurfGrip, SurfProbe, SurfCat0, SurfItems = SurfCat0 + terrain::CatCount };
         constexpr int FillRanges[] = {0, 3, 6, 10, 15};
         constexpr int Ranges[] = {20, 40, 80, 150};
         constexpr int TerrainRanges[] = {6, 12, 20, 30};
@@ -84,10 +85,17 @@ namespace oot::menu {
         constexpr int PlatSizes[] = {2, 4, 8, 16};
 
         /* Link page items. */
-        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkSling, LinkLightReact, LinkMagic, LinkArrows, LinkAge, LinkRescan, LinkItems };
+        enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkSling, LinkLightReact, LinkMagic, LinkArrows, LinkAge, LinkRescan, LinkPlatform, LinkItems };
+        /* The Link page is a hub; its items live on four sub-pages. */
+        enum LinkHubItem { HubPos, HubMove, HubVoid, HubStuff, HubRescan, HubItems };
+        constexpr LinkItem LinkPosItems[] = {LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2};
+        constexpr LinkItem LinkMoveItems[] = {LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkPlatform};
+        constexpr LinkItem LinkVoidItems[] = {LinkNoVoid, LinkVoidGrid};
+        constexpr LinkItem LinkStuffItems[] = {LinkRefill, LinkMagic, LinkArrows, LinkAge, LinkEnemyHp, LinkSling, LinkLightReact};
+        Page s_PlatformBack;
         Page s_Page = Page::Main;
         int s_Cursor;
-        int s_PageCursor[16];
+        int s_PageCursor[PageCount];
         u64 s_Prev;
         int s_RepeatFrames;
         char s_Status[128];
@@ -142,6 +150,23 @@ namespace oot::menu {
             s_FileCount = sdfs::List(sdfs::TasDir, s_Files, 32);
         }
 
+        const LinkItem* LinkTable(Page p, int* n) {
+            switch (p) {
+                case Page::LinkPos: *n = int(sizeof(LinkPosItems) / sizeof(LinkPosItems[0])); return LinkPosItems;
+                case Page::LinkMove: *n = int(sizeof(LinkMoveItems) / sizeof(LinkMoveItems[0])); return LinkMoveItems;
+                case Page::LinkVoid: *n = int(sizeof(LinkVoidItems) / sizeof(LinkVoidItems[0])); return LinkVoidItems;
+                case Page::LinkStuff: *n = int(sizeof(LinkStuffItems) / sizeof(LinkStuffItems[0])); return LinkStuffItems;
+                default: *n = 0; return nullptr;
+            }
+        }
+
+        /* Item id under the cursor on a Link sub-page, -1 elsewhere. */
+        int LinkCursorItem() {
+            int n;
+            const LinkItem* t = LinkTable(s_Page, &n);
+            return t && s_Cursor < n ? int(t[s_Cursor]) : -1;
+        }
+
         int ItemCount() {
             switch (s_Page) {
                 case Page::Main: return 13;
@@ -153,7 +178,11 @@ namespace oot::menu {
                 case Page::Collision: return s_CollShown > 0 ? s_CollShown : 1;
                 case Page::Settings: return SetItems;
                 case Page::Tas: return 4 + (s_FileCount > 0 ? s_FileCount : 0);
-                case Page::Link: return LinkItems;
+                case Page::Link: return HubItems;
+                case Page::LinkPos: return int(sizeof(LinkPosItems) / sizeof(LinkPosItems[0]));
+                case Page::LinkMove: return int(sizeof(LinkMoveItems) / sizeof(LinkMoveItems[0]));
+                case Page::LinkVoid: return int(sizeof(LinkVoidItems) / sizeof(LinkVoidItems[0]));
+                case Page::LinkStuff: return int(sizeof(LinkStuffItems) / sizeof(LinkStuffItems[0]));
                 default: return 0;
             }
         }
@@ -341,7 +370,7 @@ namespace oot::menu {
                     else if (s_Cursor == 8) Enter(Page::Watches);
                     else if (s_Cursor == 9) Enter(Page::Settings);
                     else if (s_Cursor == 10) Enter(Page::Inventory);
-                    else if (s_Cursor == 11) Enter(Page::Platform);
+                    else if (s_Cursor == 11) { s_PlatformBack = Page::Main; Enter(Page::Platform); }
                     else Toggle();
                     break;
                 case Page::Tas:
@@ -406,6 +435,9 @@ namespace oot::menu {
                         collview::SetFillRange(float(FillRanges[i % n]));
                     } else if (s_Cursor == SurfStride) {
                         collview::SetFillStride(collview::FillStride() >= 12 ? 3 : collview::FillStride() + 3);
+                    } else if (s_Cursor == SurfGrip) {
+                        terrain::SetGripView(!terrain::GripView());
+                        SetStatus(terrain::GripView() ? "grip view: green Link stands, red slides down, yellow iron boots hold / ice (needs Show on; floor line shows the slope)" : "grip view off");
                     } else if (s_Cursor == SurfProbe) {
                         terrain::SetProbeView(!terrain::ProbeView());
                         SetStatus(terrain::ProbeView() ? "probe view: green = void point follows Link there, yellow = partly, red = invisible to it (needs View on)" : "probe view off");
@@ -442,10 +474,19 @@ namespace oot::menu {
                     }
                     SaveSettings();
                     break;
-                case Page::Link: {
-                    if (s_Cursor <= LinkLoad2) {
-                        int slot = s_Cursor / 2;
-                        if ((s_Cursor & 1) == 0) {
+                case Page::Link:
+                    if (s_Cursor == HubPos) Enter(Page::LinkPos);
+                    else if (s_Cursor == HubMove) Enter(Page::LinkMove);
+                    else if (s_Cursor == HubVoid) Enter(Page::LinkVoid);
+                    else if (s_Cursor == HubStuff) Enter(Page::LinkStuff);
+                    else { game::FindPhysics(true); SetStatus("physics scan started"); }
+                    break;
+                case Page::LinkPos: case Page::LinkMove: case Page::LinkVoid: case Page::LinkStuff: {
+                    const int cur = LinkCursorItem();
+                    if (cur < 0) break;
+                    if (cur <= LinkLoad2) {
+                        int slot = cur / 2;
+                        if ((cur & 1) == 0) {
                             auto li = game::ReadLink();
                             if (li.valid) {
                                 memcpy(s_Slots[slot], li.pos, sizeof(li.pos));
@@ -457,36 +498,36 @@ namespace oot::menu {
                         } else if (s_SlotUsed[slot]) {
                             SetStatus(game::Teleport(s_Slots[slot]) ? "position loaded" : "physics scan running, try again");
                         } else SetStatus("slot is empty");
-                    } else if (s_Cursor == LinkRefill) {
+                    } else if (cur == LinkRefill) {
                         SetStatus(game::RefillHealth() ? "health refilled" : "health not found");
-                    } else if (s_Cursor == LinkMoon) {
+                    } else if (cur == LinkMoon) {
                         s_MoonJump = !s_MoonJump;
                         SetStatus(s_MoonJump ? "moon jump on: hold X" : "moon jump off");
                         SaveSettings();
-                    } else if (s_Cursor == LinkAirJump) {
+                    } else if (cur == LinkAirJump) {
                         s_Air.airJump = !s_Air.airJump;
                         SetStatus(s_Air.airJump ? "air jump on: press X in the air" : "air jump off");
                         SaveSettings();
-                    } else if (s_Cursor == LinkSteer) {
+                    } else if (cur == LinkSteer) {
                         s_Air.steer = !s_Air.steer;
                         SetStatus(s_Air.steer ? "air steering on" : "air steering off");
                         SaveSettings();
-                    } else if (s_Cursor == LinkHoverBoots) {
+                    } else if (cur == LinkHoverBoots) {
                         gear::SetHoverBoots(!gear::HoverBoots());
                         SetStatus(gear::Status());
-                    } else if (s_Cursor == LinkHover) {
+                    } else if (cur == LinkHover) {
                         s_Air.hover = !s_Air.hover;
                         SetStatus(s_Air.hover ? "hover on: Link keeps his height in the air (turn on no void-out too)" : "hover off");
                         SaveSettings();
-                    } else if (s_Cursor == LinkNoVoid) {
+                    } else if (cur == LinkNoVoid) {
                         params::SetNoVoid(!params::NoVoid());
                         SetStatus(params::NoVoid() ? (params::Found() ? "no void-out on" : "no void-out on (finding the player parameters)") : "no void-out off");
                         SaveSettings();
-                    } else if (s_Cursor == LinkVoidGrid) {
+                    } else if (cur == LinkVoidGrid) {
                         voidmap::SetLive(!voidmap::LiveOn());
                         SetStatus(voidmap::LiveOn() ? "void grid on: green safe, yellow close, red X = void in the air (refreshes every ~1.5 s)" : "void grid off");
                         SaveSettings();
-                    } else if (s_Cursor == LinkEnemyHp) {
+                    } else if (cur == LinkEnemyHp) {
                         /* off -> 30 -> 60 -> 120 -> off */
                         if (!enemyhp::Enabled()) { enemyhp::SetRange(30); enemyhp::SetEnabled(true); }
                         else if (enemyhp::Range() < 60) enemyhp::SetRange(60);
@@ -494,13 +535,13 @@ namespace oot::menu {
                         else enemyhp::SetEnabled(false);
                         SetStatus(enemyhp::Enabled() ? "enemy HP shown above enemies (current/max, refreshes every 30 frames)" : "enemy HP off");
                         SaveSettings();
-                    } else if (s_Cursor == LinkSling) {
+                    } else if (cur == LinkSling) {
                         slingshot::SetEnabled(!slingshot::Enabled());
                         SetStatus(slingshot::Enabled() ? "slingshot light arrows on: scanning; then die + Continue so Link rebuilds his projectiles" : "slingshot light arrows off (restored)");
-                    } else if (s_Cursor == LinkLightReact) {
+                    } else if (cur == LinkLightReact) {
                         lightreact::SetForce(!lightreact::Force());
                         SetStatus(lightreact::Force() ? "any hit counts as a light arrow for bosses with a light arrow reaction (Ganondorf)" : "light arrow forcing off (still logging)");
-                    } else if (s_Cursor == LinkMagic) {
+                    } else if (cur == LinkMagic) {
                         /* PlayerStatus.MPMax / MP plus the magic meter object; 240 = one meter, 480 = double */
                         u32 mx = 0;
                         if (!gamedata::Ready()) SetStatus("game data not found yet, try again");
@@ -510,13 +551,13 @@ namespace oot::menu {
                             Fmt m; m.S("magic refilled: ").I(s32(mx)).S(" (240 = one meter, 480 = double)");
                             SetStatus(m.b);
                         }
-                    } else if (s_Cursor == LinkArrows) {
+                    } else if (cur == LinkArrows) {
                         GiveArrows();
-                    } else if (s_Cursor == LinkAge) {
+                    } else if (cur == LinkAge) {
                         SwitchAge();
-                    } else if (s_Cursor == LinkRescan) {
-                        game::FindPhysics(true);
-                        SetStatus("physics scan started");
+                    } else if (cur == LinkPlatform) {
+                        s_PlatformBack = Page::LinkMove;
+                        Enter(Page::Platform);
                     }
                     break;
                 }
@@ -541,6 +582,8 @@ namespace oot::menu {
         void Back() {
             if (s_Page == Page::Main) Toggle();
             else if (s_Page == Page::Collision || s_Page == Page::ViewZones || s_Page == Page::ViewSurfaces) Enter(Page::View);
+            else if (s_Page == Page::LinkPos || s_Page == Page::LinkMove || s_Page == Page::LinkVoid || s_Page == Page::LinkStuff) Enter(Page::Link);
+            else if (s_Page == Page::Platform) Enter(s_PlatformBack);
             else Enter(Page::Main);
         }
 
@@ -588,7 +631,7 @@ namespace oot::menu {
                 if (Pressed(now, pad::Right)) { s_RepeatChoice = (s_RepeatChoice + 1) % nChoices; SaveSettings(); }
                 if (Pressed(now, pad::Left)) { s_RepeatChoice = (s_RepeatChoice + nChoices - 1) % nChoices; SaveSettings(); }
             }
-            if (s_Page == Page::Link && Pressed(now, pad::ZL) && game::PhysicsScanPercent() >= 0) { game::StopPhysicsScan(); SetStatus("physics scan stopped"); }
+            if ((s_Page == Page::Link || s_Page == Page::LinkPos) && Pressed(now, pad::ZL) && game::PhysicsScanPercent() >= 0) { game::StopPhysicsScan(); SetStatus("physics scan stopped"); }
             if (Pressed(now, pad::A)) Activate();
             else if (Pressed(now, pad::B)) Back();
             s_Prev = now;
@@ -597,6 +640,14 @@ namespace oot::menu {
         void Item(int row, int index, const char* text, u32 color = White) {
             if (s_Cursor == index) overlay::Highlight(row, CursorBg);
             overlay::Put(2, row, text, color);
+        }
+
+        /* A Link item: drawn only on the sub-page that lists it, at its place in that list. */
+        void LItem(int& row, int id, const char* text, u32 color = White) {
+            int n;
+            const LinkItem* t = LinkTable(s_Page, &n);
+            for (int k = 0; k < n; k++)
+                if (t[k] == id) { Item(row++, k, text, color); return; }
         }
 
         void DrawLink(int& row) {
@@ -633,8 +684,9 @@ namespace oot::menu {
                     Item(row++, 11, platform::Count() ? "Platform (invisible floor): placed" : "Platform (invisible floor)", platform::Count() ? Green : White);
                     Item(row++, 12, "Close");
                     break;
-                case Page::Link: {
-                    overlay::Put(1, row++, "Link", Yellow);
+                case Page::Link: case Page::LinkPos: case Page::LinkMove: case Page::LinkVoid: case Page::LinkStuff: {
+                    overlay::Put(1, row++, s_Page == Page::LinkPos ? "Link > Positions" : s_Page == Page::LinkMove ? "Link > Movement"
+                                           : s_Page == Page::LinkVoid ? "Link > Void" : s_Page == Page::LinkStuff ? "Link > Items and stats" : "Link", Yellow);
                     DrawLink(row);
                     s32 hp = 0, max = 0;
                     Fmt h; h.S("health ");
@@ -643,48 +695,57 @@ namespace oot::menu {
                     if (game::PhysicsScanPercent() >= 0) ph.S(" (scanning ").I(game::PhysicsScanPercent()).S("%, ZL stops)");
                     h.S(ph.b);
                     overlay::Put(2, row++, h.b, Gray);
+                    if (s_Page == Page::Link) {
+                        Item(row++, HubPos, "Positions (save / load)...");
+                        Item(row++, HubMove, "Movement (moon jump, air jump, hover, platform)...");
+                        Item(row++, HubVoid, "Void (no void-out, void grid, void anchor)...");
+                        Item(row++, HubStuff, "Items and stats (health, magic, arrows, age, enemy HP)...");
+                        Item(row++, HubRescan, "Rescan physics records");
+                        break;
+                    }
                     for (int i = 0; i < Slots; i++) {
                         Fmt sv; sv.S("Save position ").I(i + 1);
                         if (s_SlotUsed[i]) sv.S("  (").F(s_Slots[i][0], 1).S(", ").F(s_Slots[i][1], 1).S(", ").F(s_Slots[i][2], 1).S(")");
-                        Item(row++, LinkSave0 + i * 2, sv.b);
+                        LItem(row, LinkSave0 + i * 2, sv.b);
                         Fmt ld; ld.S("Load position ").I(i + 1);
-                        Item(row++, LinkLoad0 + i * 2, ld.b, s_SlotUsed[i] ? Green : Gray);
+                        LItem(row, LinkLoad0 + i * 2, ld.b, s_SlotUsed[i] ? Green : Gray);
                     }
-                    Item(row++, LinkRefill, "Refill health");
-                    Item(row++, LinkMoon, s_MoonJump ? "Moon jump: ON (hold X)" : "Moon jump: off", s_MoonJump ? Green : White);
-                    Item(row++, LinkAirJump, s_Air.airJump ? "Air jump (v2): ON  X in the air" : "Air jump (v2): off", s_Air.airJump ? Green : White);
-                    Item(row++, LinkSteer, s_Air.steer ? "Air steering: ON" : "Air steering: off", s_Air.steer ? Green : White);
-                    Item(row++, LinkHoverBoots, gear::HoverBoots() ? "Hover boots (any age, no time limit): ON" : "Hover boots (any age, no time limit): off", gear::HoverBoots() ? Green : White);
-                    Item(row++, LinkHover, s_Air.hover ? "Hold height in air: ON" : "Hold height in air: off", s_Air.hover ? Green : White);
+                    LItem(row, LinkRefill, "Refill health");
+                    LItem(row, LinkMoon, s_MoonJump ? "Moon jump: ON (hold X)" : "Moon jump: off", s_MoonJump ? Green : White);
+                    LItem(row, LinkAirJump, s_Air.airJump ? "Air jump (v2): ON  X in the air" : "Air jump (v2): off", s_Air.airJump ? Green : White);
+                    LItem(row, LinkSteer, s_Air.steer ? "Air steering: ON" : "Air steering: off", s_Air.steer ? Green : White);
+                    LItem(row, LinkHoverBoots, gear::HoverBoots() ? "Hover boots (any age, no time limit): ON" : "Hover boots (any age, no time limit): off", gear::HoverBoots() ? Green : White);
+                    LItem(row, LinkPlatform, platform::Count() ? "Platform (invisible floor)...: placed" : "Platform (invisible floor)...", platform::Count() ? Green : White);
+                    LItem(row, LinkHover, s_Air.hover ? "Hold height in air: ON" : "Hold height in air: off", s_Air.hover ? Green : White);
                     {
                         Fmt nv; nv.S(params::NoVoid() ? "No void-out (fall timer off): ON" : "No void-out (fall timer off): off");
                         if (params::ScanPercent() >= 0) nv.S("  finding ").I(params::ScanPercent()).S("%");
                         else if (params::NoVoid()) nv.S("  blocks ").I(params::Found());
-                        Item(row++, LinkNoVoid, nv.b, params::NoVoid() ? Green : White);
+                        LItem(row, LinkNoVoid, nv.b, params::NoVoid() ? Green : White);
                     }
-                    Item(row++, LinkVoidGrid, voidmap::LiveOn() ? "Live void grid around Link (in-air safety): ON" : "Live void grid around Link (in-air safety): off",
+                    LItem(row, LinkVoidGrid, voidmap::LiveOn() ? "Live void grid around Link (in-air safety): ON" : "Live void grid around Link (in-air safety): off",
                          voidmap::LiveOn() ? Green : White);
                     {
                         Fmt eh; eh.S("Enemy HP above enemies: ");
                         if (enemyhp::Enabled()) eh.S("ON, range ").I(int(enemyhp::Range())).S("  (").I(enemyhp::Count()).S(" near)");
                         else eh.S("off");
-                        Item(row++, LinkEnemyHp, eh.b, enemyhp::Enabled() ? Green : White);
+                        LItem(row, LinkEnemyHp, eh.b, enemyhp::Enabled() ? Green : White);
                     }
                     {
                         Fmt lr; lr.S("Any hit counts as light arrow (bosses): ").S(lightreact::Force() ? "ON" : "off")
                             .S("  logged ").I(lightreact::Logged()).S(" forced ").I(lightreact::Forced());
-                        Item(row++, LinkLightReact, lr.b, lightreact::Force() ? Green : White);
+                        LItem(row, LinkLightReact, lr.b, lightreact::Force() ? Green : White);
                     }
                     {
                         u32 mp = 0, mx = 0;
                         Fmt mg; mg.S("Refill magic");
                         if (gamedata::Get(gamedata::Int, 0x76b18200, &mp) && gamedata::Get(gamedata::Int, 0x12d63a97, &mx)) mg.S("  (").I(s32(mp)).S("/").I(s32(mx)).S(")");
-                        Item(row++, LinkMagic, mg.b, White);
-                        Item(row++, LinkArrows, "Give bow, quiver and all arrows (fire, ice, light)", White);
+                        LItem(row, LinkMagic, mg.b, White);
+                        LItem(row, LinkArrows, "Give bow, quiver and all arrows (fire, ice, light)", White);
                         u32 child = 1;
                         bool known = gamedata::Get(gamedata::Bool, 0xcea220d3, &child);
                         Fmt ag; ag.S("Switch age (reloads the map): now ").S(!known ? "?" : child ? "child" : "adult");
-                        Item(row++, LinkAge, ag.b, White);
+                        LItem(row, LinkAge, ag.b, White);
                     }
                     {
                         Fmt sl; sl.S("Slingshot fires light arrows (test): ");
@@ -692,9 +753,9 @@ namespace oot::menu {
                         else if (slingshot::ScanPercent() >= 0) sl.S("scanning ").I(slingshot::ScanPercent()).S("%");
                         else sl.S("ON, paths ").I(slingshot::Paths()).S(", hit ").I(slingshot::Entries());
                         sl.S("  shots ").I(slingshot::ShotCalls());
-                        Item(row++, LinkSling, sl.b, slingshot::Enabled() ? Green : White);
+                        LItem(row, LinkSling, sl.b, slingshot::Enabled() ? Green : White);
                     }
-                    {
+                    if (s_Page == Page::LinkVoid) {
                         abyss::Anchor an;
                         if (abyss::GetAnchor(&an) && an.valid) {
                             Fmt va; va.S("void anchor ").F(an.point[0], 1).S(" ").F(an.point[1], 1).S(" ").F(an.point[2], 1)
@@ -718,13 +779,12 @@ namespace oot::menu {
                             overlay::Put(2, row++, sk.b, off ? Green : Gray);
                         }
                     }
-                    if (abyss::Count()) {
+                    if (s_Page == Page::LinkVoid && abyss::Count()) {
                         const auto& e = abyss::Last();
                         Fmt ab; ab.S("last abyss: type ").I(e.type).S(e.blocked ? " (blocked)" : "").S(" at ").F(e.pos[0], 1).S(" ").F(e.pos[1], 1).S(" ").F(e.pos[2], 1)
                             .S("  fall ").F(e.fallMeasure, 2).S("  f28 ").H(e.flags28).S(" f13e8 ").H(e.flags13e8);
                         overlay::Put(2, row++, ab.b, Gray);
                     }
-                    Item(row++, LinkRescan, "Rescan physics records");
                     break;
                 }
                 case Page::Tas: {
@@ -805,6 +865,8 @@ namespace oot::menu {
                     if (collview::FillRange() > 0) fr.I(int(collview::FillRange())).S(" units"); else fr.S("off");
                     Item(row++, SurfFill, fr.b);
                     Fmt fs; fs.S("Fill density: every ").I(collview::FillStride()).S(" px (lower = more solid)"); Item(row++, SurfStride, fs.b);
+                    Item(row++, SurfGrip, terrain::GripView() ? "Colour by grip: ON" : "Colour by grip (slippery or not): off", terrain::GripView() ? Green : White);
+                    if (terrain::GripView()) overlay::Put(2, row++, "green: Link stands  red: slides down (over 50 deg or slip floor)  yellow: iron boots hold / ice", Gray);
                     {
                         Fmt pv; pv.S("Colour by void probe: ").S(terrain::ProbeView() ? "ON" : "off");
                         if (terrain::ProbeView()) { u32 t, s; terrain::ProbeCounts(&t, &s); pv.S("  seen ").I(s32(s)).S("/").I(s32(t)); }

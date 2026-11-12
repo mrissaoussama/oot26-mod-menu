@@ -43,6 +43,7 @@ namespace oot::terrain {
         Cell s_CellsOld[MaxCells];
         int s_CellCountOld;
         bool s_ProbeView;
+        bool s_GripView;
         u32 s_ProbeCursor, s_ProbeTested, s_ProbeSeen, s_PassTested, s_PassSeen;
 
         u32 s_Mask = (1u << Floors) | (1u << Void) | (1u << NoRespawn) | (1u << Lava) | (1u << Water) | (1u << Slip) | (1u << Climb);
@@ -50,6 +51,43 @@ namespace oot::terrain {
 
         constexpr u64 FlagSlip = 1ull << 2, FlagAbyss = 1ull << 4, FlagEdge = 1ull << 15, FlagNoRespawn = 1ull << 16;
         constexpr u64 FlagLadder = 0xB, FlagClimb = 1ull << 40, FlagHookshot = (1ull << 44) | (1ull << 50);
+        constexpr u64 FlagSlipWithoutIronBoots = 1ull << 48;
+
+        /* Link's CharacterControllerParam: on ground steeper than 50 degrees he slides down (SlopeLimitType
+           Acceleration), from 74.9 degrees it is a wall. cos(50) and cos(74.9). */
+        constexpr float CosSlide = 0.6428f, CosWall = 0.2605f;
+
+        /* Cosine of the slope (1 flat, 0 vertical) of a triangle. */
+        float SlopeCos(const float v[9]) {
+            float u[3] = {v[3] - v[0], v[4] - v[1], v[5] - v[2]}, w[3] = {v[6] - v[0], v[7] - v[1], v[8] - v[2]};
+            float n[3] = {u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]};
+            float l = __builtin_sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (l <= 0) return 0;
+            float c = n[1] / l;
+            return c < 0 ? -c : c;
+        }
+
+        float Degrees(float c) {
+            float s = __builtin_sqrtf(1 - c * c);
+            bool swap = s > c;
+            float x = swap ? c / s : s / c;
+            float a = x * (0.785398f + 0.273f * (1 - x));
+            if (swap) a = 1.570796f - a;
+            return a * 57.29578f;
+        }
+    }
+
+    Grip GripOf(u8 material, u64 flags, float slopeCos) {
+        if (slopeCos < CosWall) return GripWall;
+        if (material == 9 || material == 12 || material == 45) return GripHolds;
+        if (flags & FlagSlipWithoutIronBoots) return GripIronBoots;
+        if ((flags & FlagSlip) || material == 8 || material == 11 || material == 39 || material == 44) return GripSlides;
+        if (slopeCos < CosSlide) return GripSlides;
+        if (material == 15) return GripIce;
+        return GripHolds;
+    }
+
+    namespace {
 
         /* Palette offsets (from PaletteBase). */
         enum Col { CVoid, CEdge, CNoRespawn, CLava, CWater, CBog, CSlip, CClimb, CHook, CGrass, CSand, CSnow, CStone, CMetal, CWood, CIce, COther, CShape, CFloor };
@@ -275,12 +313,18 @@ namespace oot::terrain {
                 const Tri& t = s_Tris[i];
                 int color;
                 int cat = Classify(t, &color);
-                if (!s_ProbeView && !(s_Mask & (1u << cat))) continue;
+                if (s_GripView ? (cat == Void || cat == Water || cat == Lava) : !s_ProbeView && !(s_Mask & (1u << cat))) continue;
                 float v[9];
                 for (int k = 0; k < 3; k++) Vertex(cell, t, k, v + k * 3);
+                Grip g = GripHolds;
+                if (s_GripView) {
+                    g = GripOf(t.material, t.flag < s_Header.flagCount ? s_Flags[t.flag] : 0, SlopeCos(v));
+                    if (g == GripWall) continue;
+                }
                 float mx = (v[0] + v[3] + v[6]) / 3 - center[0], my = (v[1] + v[4] + v[7]) / 3 - center[1], mz = (v[2] + v[5] + v[8]) / 3 - center[2];
                 if (mx * mx + my * my + mz * mz > r2) continue;
-                if (s_ProbeView) {
+                if (s_GripView) fn(v, g == GripHolds ? ProbeGreen : g == GripSlides ? ProbeRed : ProbeYellow);
+                else if (s_ProbeView) {
                     u8 st = s_Probe[i];
                     fn(v, st == ProbeSeen ? ProbeGreen : st == ProbeNear ? ProbeYellow : st == ProbeUnseen ? ProbeRed : ProbeGrey);
                 } else fn(v, PaletteBase + color);
@@ -290,7 +334,9 @@ namespace oot::terrain {
         return n;
     }
 
-    void SetProbeView(bool on) { s_ProbeView = on; }
+    void SetProbeView(bool on) { s_ProbeView = on; if (on) s_GripView = false; }
+    void SetGripView(bool on) { s_GripView = on; if (on) s_ProbeView = false; }
+    bool GripView() { return s_GripView; }
     bool ProbeView() { return s_ProbeView; }
 
     bool NextUntested(const float center[3], float range, int steps, u32* index, float v[9]) {
@@ -372,6 +418,17 @@ namespace oot::terrain {
             first = false;
         }
         if (!first) put("]");
+        float c = SlopeCos(f.tri);
+        char deg[8];
+        int d = int(Degrees(c) + 0.5f), k = 0;
+        if (d >= 10) deg[k++] = char('0' + d / 10);
+        deg[k++] = char('0' + d % 10);
+        deg[k] = 0;
+        put("  ");
+        put(deg);
+        put(" deg  ");
+        static const char* const GripNames[] = {"grip", "SLIDES", "slides unless iron boots", "ice (keeps momentum)", "wall"};
+        put(GripNames[GripOf(f.material, f.flags, c)]);
         out[n] = 0;
     }
 

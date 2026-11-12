@@ -53,6 +53,13 @@ namespace oot::terrain {
     /* Tested / in range counts of the last full pass. */
     void ProbeCounts(u32* tested, u32* seen);
 
+    /* Grip view: Fill colours walkable surfaces green, ones Link slides down red (steeper than 50 degrees, or a slip
+       floor), and yellow where it depends (slip floors iron boots hold on, ice). Walls (over 74.9 degrees) are left out. */
+    enum Grip { GripHolds, GripSlides, GripIronBoots, GripIce, GripWall };
+    Grip GripOf(u8 material, u64 flags, float slopeCos);
+    void SetGripView(bool on);
+    bool GripView();
+
     /* Triangles loaded, or -1 when the map has no terrain file. */
     int Loaded();
 
