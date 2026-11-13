@@ -66,6 +66,11 @@ namespace oot::terrain {
     int Standable(const float pos[3], float range, Spot* out, int max);
     const char* MaterialName(u8 m);
 
+    /* Ray against the map collision (both sides of every triangle), with its own cache of cells loaded on demand, so
+       it reaches beyond the drawn range. dir must be unit length. Normal faces against the ray. */
+    struct Hit { float t; float n[3]; u8 cat; };
+    bool Ray(const char* map, const float o[3], const float dir[3], float maxT, Hit* hit);
+
     /* Triangles loaded, or -1 when the map has no terrain file. */
     int Loaded();
 

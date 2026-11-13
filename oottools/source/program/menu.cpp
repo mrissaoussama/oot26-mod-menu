@@ -83,8 +83,9 @@ namespace oot::menu {
 
         /* Platform page. */
         enum PlatformItem { PlatPlace, PlatSize, PlatRemove, PlatItems };
-        enum ChuItem { ChuTrack, ChuTest, ChuRemove, ChuClear, ChuItems };
-        constexpr int ChuRemoveTimes[] = {0, 2, 3, 5, 8};
+        enum ChuItem { ChuAim, ChuTrack, ChuSpeed, ChuFuse, ChuClear, ChuItems };
+        constexpr float ChuSpeeds[] = {3, 4, 5, 6, 7, 8, 10, 12};
+        constexpr float ChuFuses[] = {4, 5, 6, 7, 8, 10};
         constexpr int PlatSizes[] = {2, 4, 8, 16};
 
         /* Link page items. */
@@ -222,7 +223,9 @@ namespace oot::menu {
             settings::SetInt("view_inactive", collview::ShowInactive());
             settings::SetInt("platform_size", int(platform::Size()));
             settings::SetInt("chu_track", bombchu::Track());
-            settings::SetInt("chu_remove", bombchu::RemoveAfter());
+            settings::SetInt("chu_aim", bombchu::Aim());
+            settings::SetFloat("chu_speed", bombchu::Speed());
+            settings::SetFloat("chu_fuse", bombchu::Fuse());
             settings::SetInt("terrain_mask", int(terrain::Mask()));
             settings::SetInt("terrain_range", int(terrain::Range()));
             settings::SetInt("fill_range", int(collview::FillRange()));
@@ -321,7 +324,9 @@ namespace oot::menu {
             collview::SetShowInactive(settings::GetInt("view_inactive", 1));
             platform::SetSize(float(settings::GetInt("platform_size", 4)));
             bombchu::SetTrack(settings::GetInt("chu_track", 1));
-            bombchu::SetRemoveAfter(settings::GetInt("chu_remove", 0));
+            bombchu::SetAim(settings::GetInt("chu_aim", bombchu::AimHolding));
+            bombchu::SetSpeed(settings::GetFloat("chu_speed", 5.0f));
+            bombchu::SetFuse(settings::GetFloat("chu_fuse", 7.0f));
             terrain::SetMask(u32(settings::GetInt("terrain_mask", int(terrain::Mask()))));
             terrain::SetRange(float(settings::GetInt("terrain_range", 12)));
             collview::SetFillRange(float(settings::GetInt("fill_range", 0)));
@@ -591,12 +596,17 @@ namespace oot::menu {
                     }
                     break;
                 case Page::Bombchu:
-                    if (s_Cursor == ChuTrack) { bombchu::SetTrack(!bombchu::Track()); SaveSettings(); }
-                    else if (s_Cursor == ChuTest) { bombchu::SendTest(); SetStatus(bombchu::Status()); }
-                    else if (s_Cursor == ChuRemove) {
-                        int n = sizeof(ChuRemoveTimes) / sizeof(ChuRemoveTimes[0]), i = 0;
-                        while (i < n && ChuRemoveTimes[i] <= bombchu::RemoveAfter()) i++;
-                        bombchu::SetRemoveAfter(ChuRemoveTimes[i % n]);
+                    if (s_Cursor == ChuAim) { bombchu::SetAim((bombchu::Aim() + 1) % bombchu::AimModeCount); SaveSettings(); }
+                    else if (s_Cursor == ChuTrack) { bombchu::SetTrack(!bombchu::Track()); SaveSettings(); }
+                    else if (s_Cursor == ChuSpeed) {
+                        int n = sizeof(ChuSpeeds) / sizeof(ChuSpeeds[0]), i = 0;
+                        while (i < n && ChuSpeeds[i] <= bombchu::Speed() + 0.01f) i++;
+                        bombchu::SetSpeed(ChuSpeeds[i % n]);
+                        SaveSettings();
+                    } else if (s_Cursor == ChuFuse) {
+                        int n = sizeof(ChuFuses) / sizeof(ChuFuses[0]), i = 0;
+                        while (i < n && ChuFuses[i] <= bombchu::Fuse() + 0.01f) i++;
+                        bombchu::SetFuse(ChuFuses[i % n]);
                         SaveSettings();
                     } else { bombchu::Clear(); SetStatus(bombchu::Status()); }
                     break;
@@ -737,7 +747,7 @@ namespace oot::menu {
                         Item(row++, HubMove, "Movement (moon jump, air jump, hover, platform)...");
                         Item(row++, HubVoid, "Void (no void-out, void grid, void anchor)...");
                         Item(row++, HubStuff, "Items and stats (health, magic, arrows, age, enemy HP)...");
-                        Item(row++, HubChu, bombchu::Track() ? "Bombchu trail...: on" : "Bombchu trail...", bombchu::Track() ? Green : White);
+                        Item(row++, HubChu, bombchu::Aim() != bombchu::AimOff ? "Bombchu aim line...: on" : "Bombchu aim line...", bombchu::Aim() != bombchu::AimOff ? Green : White);
                         Item(row++, HubRescan, "Rescan physics records");
                         break;
                     }
@@ -948,21 +958,40 @@ namespace oot::menu {
                     break;
                 }
                 case Page::Bombchu: {
-                    overlay::Put(1, row++, "Bombchu trail: path of real chus (game physics: walls, ceilings, objects)", Yellow);
-                    overlay::Put(2, row++, "orange: your chus  magenta: test chus  red cross: where it exploded", Gray);
-                    Item(row++, ChuTrack, bombchu::Track() ? "Record chus Link uses: ON" : "Record chus Link uses: off", bombchu::Track() ? Green : White);
-                    Item(row++, ChuTest, "Send a test chu (real chu, camera direction, no item used)");
+                    overlay::Put(1, row++, "Bombchu aim line: where a chu would run and explode", Yellow);
+                    overlay::Put(2, row++, "magenta: predicted path (post every second), red cross: fuse ends there", Gray);
+                    overlay::Put(2, row++, "uses map collision only: crates, doors, enemies not seen. orange: real chus", Gray);
+                    static const char* const AimNames[] = {"off", "while Link holds a chu", "always (Link's facing)"};
                     {
-                        Fmt f; f.S("Test chu: ");
-                        if (bombchu::RemoveAfter()) f.S("removed after ").I(bombchu::RemoveAfter()).S(" s (no explosion)");
-                        else f.S("runs until it explodes");
-                        Item(row++, ChuRemove, f.b);
+                        Fmt f; f.S("Aim line: ").S(AimNames[bombchu::Aim()]);
+                        Item(row++, ChuAim, f.b, bombchu::Aim() != bombchu::AimOff ? Green : White);
                     }
-                    Item(row++, ChuClear, "Clear trails", bombchu::Count() ? White : Gray);
+                    Item(row++, ChuTrack, bombchu::Track() ? "Record real chus (and measure them): ON" : "Record real chus (and measure them): off", bombchu::Track() ? Green : White);
+                    {
+                        Fmt f; f.S("Speed: ").F(bombchu::Speed(), 2).S(" m/s").S(bombchu::Calibrated() ? " (measured)" : " (guess: put a chu down to measure)");
+                        Item(row++, ChuSpeed, f.b);
+                    }
+                    {
+                        Fmt f; f.S("Fuse: ").F(bombchu::Fuse(), 2).S(" s");
+                        Item(row++, ChuFuse, f.b);
+                    }
+                    Item(row++, ChuClear, "Clear recorded trails", bombchu::Count() ? White : Gray);
+                    {
+                        const float (*ap)[3];
+                        int end;
+                        int an = bombchu::AimPath(&ap, &end);
+                        Fmt f;
+                        if (an > 0) {
+                            const float* e = ap[an - 1];
+                            f.S("aim: ").S(bombchu::EndName(end)).S(" at ").F(e[0], 2).S(", ").F(e[1], 2).S(", ").F(e[2], 2);
+                        } else if (end == bombchu::EndNoMap) f.S("aim: no terrain file for this map");
+                        else f.S(bombchu::Aim() == bombchu::AimHolding ? "aim: hold a chu to see it" : "aim: off");
+                        overlay::Put(2, row++, f.b, an > 0 ? Green : Gray);
+                    }
                     for (int i = 0; i < bombchu::Count(); i++) {
                         const bombchu::Trail* t = bombchu::Get(i);
                         if (!t) continue;
-                        Fmt f; f.I(i + 1).S(". ").S(t->test ? "test " : "chu ").S(t->live ? "running " : "ended ").F(t->frames / 30.0f, 1).S(" s");
+                        Fmt f; f.I(i + 1).S(". chu ").S(t->live ? "running " : "ended ").F(t->seconds, 1).S(" s");
                         if (t->n) {
                             const float* e = t->pts[t->n - 1];
                             f.S("  end ").F(e[0], 2).S(", ").F(e[1], 2).S(", ").F(e[2], 2);

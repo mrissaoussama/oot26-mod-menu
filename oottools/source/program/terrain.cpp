@@ -252,6 +252,173 @@ namespace oot::terrain {
         }
     }
 
+    namespace {
+        /* Ray cache: cells read on demand, each with an 8x8 grid of triangle lists. */
+        constexpr int RCells = 32, RTrisMax = 60000, RSub = 8, RListMax = 240000;
+        struct RCell { int ix, iz; u32 start, count; float x0, y0, z0; u32 listStart[RSub * RSub + 1]; };
+        RCell s_RCells[RCells];
+        int s_RCellCount;
+        Tri s_RTris[RTrisMax];
+        u32 s_RTriCount;
+        u32 s_RList[RListMax];
+        u32 s_RListCount;
+        char s_RMap[64];
+
+        void RReset() { s_RCellCount = 0; s_RTriCount = 0; s_RListCount = 0; }
+
+        void RVertex(const RCell& c, const Tri& t, int i, float out[3]) {
+            out[0] = c.x0 + t.v[i * 3] * Q;
+            out[1] = c.y0 + t.v[i * 3 + 1] * Q;
+            out[2] = c.z0 + t.v[i * 3 + 2] * Q;
+        }
+
+        /* Two passes over the cell's triangles: count per sub-cell, then fill. */
+        bool RBuildLists(RCell& c) {
+            const float sub = s_Header.cell / RSub;
+            static u32 counts[RSub * RSub];
+            memset(counts, 0, sizeof(counts));
+            for (int pass = 0; pass < 2; pass++) {
+                if (pass == 1) {
+                    u32 total = 0;
+                    for (int k = 0; k < RSub * RSub; k++) { c.listStart[k] = s_RListCount + total; total += counts[k]; }
+                    if (s_RListCount + total > u32(RListMax)) return false;
+                    c.listStart[RSub * RSub] = s_RListCount + total;
+                    s_RListCount += total;
+                    memset(counts, 0, sizeof(counts));
+                }
+                for (u32 i = c.start; i < c.start + c.count; i++) {
+                    const Tri& t = s_RTris[i];
+                    float lo[2] = {1e30f, 1e30f}, hi[2] = {-1e30f, -1e30f};
+                    for (int k = 0; k < 3; k++) {
+                        float x = t.v[k * 3] * Q, z = t.v[k * 3 + 2] * Q;
+                        if (x < lo[0]) lo[0] = x;
+                        if (x > hi[0]) hi[0] = x;
+                        if (z < lo[1]) lo[1] = z;
+                        if (z > hi[1]) hi[1] = z;
+                    }
+                    int x0 = int(lo[0] / sub), x1 = int(hi[0] / sub), z0 = int(lo[1] / sub), z1 = int(hi[1] / sub);
+                    if (x0 < 0) x0 = 0;
+                    if (z0 < 0) z0 = 0;
+                    if (x1 > RSub - 1) x1 = RSub - 1;
+                    if (z1 > RSub - 1) z1 = RSub - 1;
+                    for (int zz = z0; zz <= z1; zz++)
+                        for (int xx = x0; xx <= x1; xx++) {
+                            int k = xx + zz * RSub;
+                            if (pass == 1) s_RList[c.listStart[k] + counts[k]] = i;
+                            counts[k]++;
+                        }
+                }
+            }
+            return true;
+        }
+
+        RCell* RGet(int ix, int iz) {
+            if (ix < 0 || iz < 0 || ix >= int(s_Header.nx) || iz >= int(s_Header.nz)) return nullptr;
+            for (int k = 0; k < s_RCellCount; k++)
+                if (s_RCells[k].ix == ix && s_RCells[k].iz == iz) return &s_RCells[k];
+            const CellIndex& e = s_Index[ix + iz * s_Header.nx];
+            if (e.count > u32(RTrisMax) / 2) return nullptr;
+            if (s_RCellCount >= RCells || s_RTriCount + e.count > u32(RTrisMax) || s_RListCount + e.count * 6 > u32(RListMax)) RReset();
+            RCell& c = s_RCells[s_RCellCount];
+            c = RCell{};
+            c.ix = ix;
+            c.iz = iz;
+            c.start = s_RTriCount;
+            c.count = e.count;
+            c.x0 = s_Header.originX + ix * s_Header.cell;
+            c.z0 = s_Header.originZ + iz * s_Header.cell;
+            if (e.count) {
+                float baseY = 0;
+                if (sdfs::ReadAt(s_Path, e.offset, &baseY, 4) != 4) return nullptr;
+                s64 want = s64(e.count) * s64(sizeof(Tri));
+                if (sdfs::ReadAt(s_Path, e.offset + 4, s_RTris + s_RTriCount, u64(want)) != want) return nullptr;
+                c.y0 = baseY;
+            }
+            s_RTriCount += e.count;
+            if (!RBuildLists(c)) { RReset(); return nullptr; }
+            s_RCellCount++;
+            return &c;
+        }
+
+        /* Moller-Trumbore, both sides. */
+        bool RayTri(const float o[3], const float d[3], const float v[9], float maxT, float* t) {
+            float e1[3] = {v[3] - v[0], v[4] - v[1], v[5] - v[2]}, e2[3] = {v[6] - v[0], v[7] - v[1], v[8] - v[2]};
+            float p[3] = {d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]};
+            float det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+            if (det > -1e-9f && det < 1e-9f) return false;
+            float inv = 1.0f / det;
+            float s[3] = {o[0] - v[0], o[1] - v[1], o[2] - v[2]};
+            float u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) * inv;
+            if (u < 0 || u > 1) return false;
+            float q[3] = {s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]};
+            float w = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) * inv;
+            if (w < 0 || u + w > 1) return false;
+            float tt = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) * inv;
+            if (tt < 0 || tt > maxT) return false;
+            *t = tt;
+            return true;
+        }
+    }
+
+    bool Ray(const char* map, const float o[3], const float dir[3], float maxT, Hit* hit) {
+        if (!map || !map[0]) return false;
+        if (strncmp(map, s_Map, sizeof(s_Map)) != 0) OpenMap(map);
+        if (s_State != 1) return false;
+        if (strncmp(s_RMap, s_Map, sizeof(s_RMap)) != 0) { RReset(); Copy(s_RMap, s_Map, sizeof(s_RMap)); }
+        const float sub = s_Header.cell / RSub;
+        float e[3] = {o[0] + dir[0] * maxT, o[1] + dir[1] * maxT, o[2] + dir[2] * maxT};
+        float lx = (o[0] < e[0] ? o[0] : e[0]) - s_Header.originX, hx = (o[0] < e[0] ? e[0] : o[0]) - s_Header.originX;
+        float lz = (o[2] < e[2] ? o[2] : e[2]) - s_Header.originZ, hz = (o[2] < e[2] ? e[2] : o[2]) - s_Header.originZ;
+        int sx0 = int(__builtin_floorf(lx / sub)), sx1 = int(__builtin_floorf(hx / sub));
+        int sz0 = int(__builtin_floorf(lz / sub)), sz1 = int(__builtin_floorf(hz / sub));
+        if ((sx1 - sx0 + 1) * (sz1 - sz0 + 1) > 64) return false;
+        bool found = false;
+        float best = maxT;
+        float bv[9] = {};
+        u8 bcat = 0;
+        constexpr int SeenMax = 1024;
+        static u32 seen[SeenMax];
+        int seenCount = 0;
+        const bool multi = sx0 != sx1 || sz0 != sz1;
+        for (int sz = sz0; sz <= sz1; sz++)
+            for (int sx = sx0; sx <= sx1; sx++) {
+                int ix = sx >= 0 ? sx / RSub : (sx - RSub + 1) / RSub, iz = sz >= 0 ? sz / RSub : (sz - RSub + 1) / RSub;
+                RCell* c = RGet(ix, iz);
+                if (!c || !c->count) continue;
+                int k = (sx - ix * RSub) + (sz - iz * RSub) * RSub;
+                for (u32 li = c->listStart[k]; li < c->listStart[k + 1]; li++) {
+                    u32 i = s_RList[li];
+                    if (multi) {
+                        bool dup = false;
+                        for (int q = 0; q < seenCount; q++)
+                            if (seen[q] == i) { dup = true; break; }
+                        if (dup) continue;
+                        if (seenCount < SeenMax) seen[seenCount++] = i;
+                    }
+                    const Tri& t = s_RTris[i];
+                    float v[9];
+                    for (int m = 0; m < 3; m++) RVertex(*c, t, m, v + m * 3);
+                    float tt;
+                    if (!RayTri(o, dir, v, best, &tt)) continue;
+                    best = tt;
+                    found = true;
+                    memcpy(bv, v, sizeof(bv));
+                    int color;
+                    bcat = u8(Classify(t, &color));
+                }
+            }
+        if (!found) return false;
+        float u[3] = {bv[3] - bv[0], bv[4] - bv[1], bv[5] - bv[2]}, w[3] = {bv[6] - bv[0], bv[7] - bv[1], bv[8] - bv[2]};
+        float n[3] = {u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]};
+        float l = __builtin_sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (l <= 0) return false;
+        if (n[0] * dir[0] + n[1] * dir[1] + n[2] * dir[2] > 0) l = -l;
+        hit->t = best;
+        for (int k = 0; k < 3; k++) hit->n[k] = n[k] / l;
+        hit->cat = bcat;
+        return true;
+    }
+
     const char* CatName(int c) { return c >= 0 && c < CatCount ? CatNames[c] : "?"; }
 
     void SetPalette() {

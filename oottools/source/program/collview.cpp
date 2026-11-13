@@ -29,7 +29,7 @@ namespace oot::collview {
         constexpr int MaxFaces = 2048;
         constexpr int MaxConds = 512;
         constexpr int MaxEnums = 8, MaxEnumValues = 32;
-        constexpr int InactiveColor = 46, PlatformColor = 47, ChuColor = 48, ChuTestColor = 49;
+        constexpr int InactiveColor = 46, PlatformColor = 47, ChuColor = 48, AimColor = 49;
 
         struct MapEntryV1 { char name[48]; u32 offset; u32 count; };
         struct MapEntry { char name[48]; u32 offset; u32 count; u32 faceOffset; u32 faceCount; };
@@ -487,7 +487,7 @@ namespace oot::collview {
     void OnFrameInner() {
         s_DrawFrame++;
         const bool marks = s_MarkerCount > 0 && s_DrawFrame - s_MarkerFrame <= 2;
-        const bool live = voidmap::LiveOn(), hp = enemyhp::Enabled(), plat = platform::Count() > 0, chu = bombchu::Count() > 0;
+        const bool live = voidmap::LiveOn(), hp = enemyhp::Enabled(), plat = platform::Count() > 0, chu = bombchu::Count() > 0 || bombchu::Aim() != bombchu::AimOff;
         if (!s_Enabled && !live && !hp && !plat && !marks && !chu) {
             if (s_WasDrawing) { overlay::WireClear(); s_WasDrawing = false; }
             s_Drawn = 0;
@@ -522,7 +522,7 @@ namespace oot::collview {
         overlay::SetWireColor(InactiveColor, 0xFF707070);
         overlay::SetWireColor(PlatformColor, 0xFFFFFF00);
         overlay::SetWireColor(ChuColor, 0xFF0090FF);
-        overlay::SetWireColor(ChuTestColor, 0xFFFF40FF);
+        overlay::SetWireColor(AimColor, 0xFFFF40FF);
         if (live) DrawLiveGrid(P);
         if (hp) DrawEnemyHp(P);
         if (marks) {
@@ -543,11 +543,31 @@ namespace oot::collview {
             }
         }
         if (chu) {
-            /* path in orange (test chus magenta), a post at the start, a cross where it ended (red) or is now */
+            /* aim line in magenta, a short post every second, a red cross where the fuse runs out */
+            const float (*ap)[3];
+            int end;
+            int an = bombchu::AimPath(&ap, &end);
+            for (int k = 1; k < an; k++) DrawEdge(P, ap[k - 1], ap[k], AimColor);
+            for (int k = 30; k < an; k += 30) {
+                float top[3] = {ap[k][0], ap[k][1] + 0.35f, ap[k][2]};
+                DrawEdge(P, ap[k], top, AimColor);
+            }
+            if (an > 0 && end != bombchu::EndNone) {
+                const float* e = ap[an - 1];
+                const int ec = end == bombchu::EndFuse ? terrain::ProbeRed : terrain::ProbeYellow;
+                constexpr float r = 0.6f;
+                float a[3] = {e[0] - r, e[1] - r, e[2]}, b[3] = {e[0] + r, e[1] + r, e[2]};
+                float c[3] = {e[0], e[1] - r, e[2] - r}, d[3] = {e[0], e[1] + r, e[2] + r};
+                float f[3] = {e[0] - r, e[1], e[2] + r}, g[3] = {e[0] + r, e[1], e[2] - r};
+                DrawEdge(P, a, b, ec);
+                DrawEdge(P, c, d, ec);
+                DrawEdge(P, f, g, ec);
+            }
+            /* recorded real chus in orange, a post at the start, a cross where it ended (red) or is now */
             for (int i = 0; i < bombchu::Count(); i++) {
                 const bombchu::Trail* t = bombchu::Get(i);
                 if (!t || t->n < 1) continue;
-                const int col = t->test ? ChuTestColor : ChuColor;
+                const int col = ChuColor;
                 for (int k = 1; k < t->n; k++) DrawEdge(P, t->pts[k - 1], t->pts[k], col);
                 const float* s = t->pts[0];
                 float top[3] = {s[0], s[1] + 1.0f, s[2]};
