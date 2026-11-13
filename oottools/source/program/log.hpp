@@ -24,6 +24,16 @@ namespace oot {
             return *this;
         }
 
+        /* Two decimals. */
+        Line& F(float v) {
+            if (v != v) return *this << "nan";
+            if (v < 0) { *this << "-"; v = -v; }
+            s64 c = s64(v * 100 + 0.5f);
+            Dec(c / 100) << ".";
+            if (c % 100 < 10) *this << "0";
+            return Dec(c % 100);
+        }
+
         Line& Hex(u64 v) {
             *this << "0x";
             bool started = false;

@@ -38,7 +38,7 @@ namespace oot::overlay {
     /* Lines drawn straight onto the game picture (window texture pixels), as runs of small solid
        copies; there is no blending. Colors come from a palette set once. Wire lines are kept until
        WireClear and drawn on every present, under the menu and HUD. */
-    constexpr int WireColors = 48;
+    constexpr int WireColors = 50;
     void SetWireColor(int index, u32 rgba);
     void WireClear();
     void WireLine(float x0, float y0, float x1, float y1, int color);

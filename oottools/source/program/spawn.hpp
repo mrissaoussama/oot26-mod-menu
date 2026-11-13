@@ -10,6 +10,8 @@ namespace oot::spawn {
 
     /* Queues a spawn, optionally scaled. Returns false if the queue is full or the name is empty. */
     bool Request(const char* name, const float pos[3], const float scale[3] = nullptr);
+    /* Spawn turned so its forward (+Z) points along dir (x, z on the ground plane, unit length). */
+    bool RequestFacing(const char* name, const float pos[3], const float dir[2]);
     /* Spawn point dist units in front of Link (camera forward on the ground plane), at his height + up. */
     bool InFrontOfLink(float dist, float up, float out[3]);
 

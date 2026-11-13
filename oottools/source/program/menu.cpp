@@ -26,6 +26,7 @@
 #include "lightreact.hpp"
 #include "inventory.hpp"
 #include "platform.hpp"
+#include "bombchu.hpp"
 #include "mem.hpp"
 #include <cstring>
 
@@ -40,8 +41,8 @@ namespace oot::menu {
         int s_Combo;
         u64 OpenCombo() { return Combos[s_Combo].hold | pad::Down; }
 
-        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces, Travel, Inventory, Platform, LinkPos, LinkMove, LinkVoid, LinkStuff, Ground };
-        constexpr int PageCount = int(Page::Ground) + 1;
+        enum class Page { Main, Link, Tas, Watches, Settings, Actors, Spawner, Collision, Flags, View, ViewZones, ViewSurfaces, Travel, Inventory, Platform, LinkPos, LinkMove, LinkVoid, LinkStuff, Ground, Bombchu };
+        constexpr int PageCount = int(Page::Bombchu) + 1;
 
         bool s_Open;
         bool s_PendingRecord;
@@ -82,12 +83,14 @@ namespace oot::menu {
 
         /* Platform page. */
         enum PlatformItem { PlatPlace, PlatSize, PlatRemove, PlatItems };
+        enum ChuItem { ChuTrack, ChuTest, ChuRemove, ChuClear, ChuItems };
+        constexpr int ChuRemoveTimes[] = {0, 2, 3, 5, 8};
         constexpr int PlatSizes[] = {2, 4, 8, 16};
 
         /* Link page items. */
         enum LinkItem { LinkSave0, LinkLoad0, LinkSave1, LinkLoad1, LinkSave2, LinkLoad2, LinkRefill, LinkMoon, LinkAirJump, LinkSteer, LinkHoverBoots, LinkHover, LinkNoVoid, LinkVoidGrid, LinkEnemyHp, LinkSling, LinkLightReact, LinkMagic, LinkArrows, LinkAge, LinkRescan, LinkPlatform, LinkItems };
         /* The Link page is a hub; its items live on four sub-pages. */
-        enum LinkHubItem { HubPos, HubGround, HubMove, HubVoid, HubStuff, HubRescan, HubItems };
+        enum LinkHubItem { HubPos, HubGround, HubMove, HubVoid, HubStuff, HubChu, HubRescan, HubItems };
         constexpr int GroundShown = 12;
         terrain::Spot s_Ground[GroundShown];
         int s_GroundCount;
@@ -174,6 +177,7 @@ namespace oot::menu {
             switch (s_Page) {
                 case Page::Main: return 13;
                 case Page::Platform: return PlatItems;
+                case Page::Bombchu: return ChuItems;
                 case Page::Inventory: return inventory::Count();
                 case Page::View: return ViewItems;
                 case Page::ViewZones: return collview::KindCount;
@@ -217,6 +221,8 @@ namespace oot::menu {
             settings::SetInt("view_floor", collview::FloorHighlight());
             settings::SetInt("view_inactive", collview::ShowInactive());
             settings::SetInt("platform_size", int(platform::Size()));
+            settings::SetInt("chu_track", bombchu::Track());
+            settings::SetInt("chu_remove", bombchu::RemoveAfter());
             settings::SetInt("terrain_mask", int(terrain::Mask()));
             settings::SetInt("terrain_range", int(terrain::Range()));
             settings::SetInt("fill_range", int(collview::FillRange()));
@@ -314,6 +320,8 @@ namespace oot::menu {
             collview::SetFloorHighlight(settings::GetInt("view_floor", 1));
             collview::SetShowInactive(settings::GetInt("view_inactive", 1));
             platform::SetSize(float(settings::GetInt("platform_size", 4)));
+            bombchu::SetTrack(settings::GetInt("chu_track", 1));
+            bombchu::SetRemoveAfter(settings::GetInt("chu_remove", 0));
             terrain::SetMask(u32(settings::GetInt("terrain_mask", int(terrain::Mask()))));
             terrain::SetRange(float(settings::GetInt("terrain_range", 12)));
             collview::SetFillRange(float(settings::GetInt("fill_range", 0)));
@@ -484,6 +492,7 @@ namespace oot::menu {
                     else if (s_Cursor == HubMove) Enter(Page::LinkMove);
                     else if (s_Cursor == HubVoid) Enter(Page::LinkVoid);
                     else if (s_Cursor == HubStuff) Enter(Page::LinkStuff);
+                    else if (s_Cursor == HubChu) Enter(Page::Bombchu);
                     else { game::FindPhysics(true); SetStatus("physics scan started"); }
                     break;
                 case Page::LinkPos: case Page::LinkMove: case Page::LinkVoid: case Page::LinkStuff: {
@@ -581,6 +590,16 @@ namespace oot::menu {
                         SetStatus(game::Teleport(p) ? "teleported onto that ground" : "physics scan running, try again");
                     }
                     break;
+                case Page::Bombchu:
+                    if (s_Cursor == ChuTrack) { bombchu::SetTrack(!bombchu::Track()); SaveSettings(); }
+                    else if (s_Cursor == ChuTest) { bombchu::SendTest(); SetStatus(bombchu::Status()); }
+                    else if (s_Cursor == ChuRemove) {
+                        int n = sizeof(ChuRemoveTimes) / sizeof(ChuRemoveTimes[0]), i = 0;
+                        while (i < n && ChuRemoveTimes[i] <= bombchu::RemoveAfter()) i++;
+                        bombchu::SetRemoveAfter(ChuRemoveTimes[i % n]);
+                        SaveSettings();
+                    } else { bombchu::Clear(); SetStatus(bombchu::Status()); }
+                    break;
                 case Page::Platform:
                     if (s_Cursor == PlatPlace) platform::Place();
                     else if (s_Cursor == PlatRemove) platform::RemoveAll();
@@ -599,7 +618,7 @@ namespace oot::menu {
         void Back() {
             if (s_Page == Page::Main) Toggle();
             else if (s_Page == Page::Collision || s_Page == Page::ViewZones || s_Page == Page::ViewSurfaces) Enter(Page::View);
-            else if (s_Page == Page::Ground || s_Page == Page::LinkPos || s_Page == Page::LinkMove || s_Page == Page::LinkVoid || s_Page == Page::LinkStuff) Enter(Page::Link);
+            else if (s_Page == Page::Ground || s_Page == Page::Bombchu || s_Page == Page::LinkPos || s_Page == Page::LinkMove || s_Page == Page::LinkVoid || s_Page == Page::LinkStuff) Enter(Page::Link);
             else if (s_Page == Page::Platform) Enter(s_PlatformBack);
             else Enter(Page::Main);
         }
@@ -718,6 +737,7 @@ namespace oot::menu {
                         Item(row++, HubMove, "Movement (moon jump, air jump, hover, platform)...");
                         Item(row++, HubVoid, "Void (no void-out, void grid, void anchor)...");
                         Item(row++, HubStuff, "Items and stats (health, magic, arrows, age, enemy HP)...");
+                        Item(row++, HubChu, bombchu::Track() ? "Bombchu trail...: on" : "Bombchu trail...", bombchu::Track() ? Green : White);
                         Item(row++, HubRescan, "Rescan physics records");
                         break;
                     }
@@ -925,6 +945,31 @@ namespace oot::menu {
                     if (!s_GroundCount) overlay::Put(2, row++, "nothing standable in range", Red);
                     else overlay::Put(2, row++, "in game: green cross + post on each, N bars above = list number", Gray);
                     collview::SetMarkers(pts, s_GroundCount);
+                    break;
+                }
+                case Page::Bombchu: {
+                    overlay::Put(1, row++, "Bombchu trail: path of real chus (game physics: walls, ceilings, objects)", Yellow);
+                    overlay::Put(2, row++, "orange: your chus  magenta: test chus  red cross: where it exploded", Gray);
+                    Item(row++, ChuTrack, bombchu::Track() ? "Record chus Link uses: ON" : "Record chus Link uses: off", bombchu::Track() ? Green : White);
+                    Item(row++, ChuTest, "Send a test chu (real chu, camera direction, no item used)");
+                    {
+                        Fmt f; f.S("Test chu: ");
+                        if (bombchu::RemoveAfter()) f.S("removed after ").I(bombchu::RemoveAfter()).S(" s (no explosion)");
+                        else f.S("runs until it explodes");
+                        Item(row++, ChuRemove, f.b);
+                    }
+                    Item(row++, ChuClear, "Clear trails", bombchu::Count() ? White : Gray);
+                    for (int i = 0; i < bombchu::Count(); i++) {
+                        const bombchu::Trail* t = bombchu::Get(i);
+                        if (!t) continue;
+                        Fmt f; f.I(i + 1).S(". ").S(t->test ? "test " : "chu ").S(t->live ? "running " : "ended ").F(t->frames / 30.0f, 1).S(" s");
+                        if (t->n) {
+                            const float* e = t->pts[t->n - 1];
+                            f.S("  end ").F(e[0], 2).S(", ").F(e[1], 2).S(", ").F(e[2], 2);
+                        }
+                        overlay::Put(2, row++, f.b, t->live ? Green : Gray);
+                    }
+                    if (bombchu::Status()[0]) overlay::Put(2, row++, bombchu::Status(), Gray);
                     break;
                 }
                 case Page::Platform: {
@@ -1208,6 +1253,7 @@ namespace oot::menu {
         actors::Step(32ull << 20);
         collision::Step(32ull << 20);
         platform::Tick();
+        bombchu::Tick();
         u64 now = pad::LatestReal().buttons;
         static u64 s_ComboPrev;
         static u64 s_ComboPrev2;
