@@ -1,2 +1,12 @@
 terrain/
 geom.bin
+__pycache__/
+*.pyc
+tools/hotkeys.json
+oottools/build/
+oottools/deploy/
+oottools/*.elf
+oottools/*.nso
+oottools/*.npdm
+oottools/*.map
+oottools/*.lst

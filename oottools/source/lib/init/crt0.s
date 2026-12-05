@@ -16,8 +16,11 @@
 
 .global __module_start
 __module_start:
-    b entrypoint
+    // Switch 2 rtld only takes the classic MOD0 path when word 0 is 0, 0xEA000000 or 0x14000002 (b +8).
+    // So word 0 jumps to word 2, which jumps to the entrypoint. Same layout as tools/fix_exlaunch_head.py.
+    b 1f
     .word __nx_mod0 - __module_start
+1:  b entrypoint
 
     .align 4
     .ascii "~~exlaunch uwu~~"
